@@ -1,0 +1,136 @@
+package main
+
+import (
+	"fmt"
+	"os"
+	"strings"
+
+	"github.com/phuzle/alm-preview/internal/state"
+)
+
+var subcommands = [][2]string{
+	{"init", "Draft a manifest from the compose files"},
+	{"up", "Start this checkout's preview"},
+	{"ls", "List previews"},
+	{"status", "Services, health, links and ports"},
+	{"use", "Point PROJECT.localhost at a preview"},
+	{"open", "Open a service in the browser"},
+	{"logs", "Show a preview's logs"},
+	{"stop", "Stop, keeping containers and data"},
+	{"start", "Start a stopped preview"},
+	{"down", "Remove containers and links"},
+	{"gc", "Remove previews whose folder or branch is gone"},
+	{"doctor", "Check Docker, alm proxy and the manifest"},
+	{"trust", "Review and approve the manifest"},
+}
+
+var commandFlags = map[string][]string{
+	"init":   {"--local", "--name", "--compose", "--force"},
+	"up":     {"--name", "--no-build", "--profile"},
+	"ls":     {"--project", "--json", "--no-memory"},
+	"status": {"--json"},
+	"open":   {"--print"},
+	"logs":   {"-f", "--tail"},
+	"down":   {"--volumes", "--yes"},
+	"gc":     {"--yes", "--json"},
+	"doctor": {"--json"},
+}
+
+// complete answers `__complete COMMAND CURRENT PRIOR…`. It must be quick:
+// it reads state only, never Docker.
+func complete(args []string) {
+	if len(args) < 2 {
+		return
+	}
+	cur, prior := args[1], args[2:]
+	if len(prior) == 0 {
+		for _, s := range subcommands {
+			if strings.HasPrefix(s[0], cur) {
+				fmt.Printf("%s\t%s\n", s[0], s[1])
+			}
+		}
+		return
+	}
+	sub := prior[0]
+	if strings.HasPrefix(cur, "-") {
+		for _, f := range commandFlags[sub] {
+			fmt.Println(f)
+		}
+		return
+	}
+	var pos []string
+	for _, p := range prior[1:] {
+		if !strings.HasPrefix(p, "-") {
+			pos = append(pos, p)
+		}
+	}
+	switch sub {
+	case "up", "init", "doctor", "trust":
+		if len(pos) == 0 {
+			fmt.Println("@dirs")
+		}
+	case "status", "use", "stop", "start", "down", "rm":
+		if len(pos) == 0 {
+			previewIDs()
+		}
+	case "open", "logs":
+		switch len(pos) {
+		case 0:
+			previewIDs()
+		case 1:
+			services(pos[0])
+		}
+	case "ls":
+		if len(prior) > 1 && prior[len(prior)-1] == "--project" {
+			projects()
+		}
+	}
+}
+
+func loadState() *state.State {
+	home := os.Getenv("ALM_PLUGIN_HOME")
+	if home == "" {
+		return nil
+	}
+	st, err := state.Store{Home: home}.Load()
+	if err != nil {
+		return nil
+	}
+	return st
+}
+
+func previewIDs() {
+	st := loadState()
+	if st == nil {
+		return
+	}
+	for _, p := range st.Sorted("") {
+		fmt.Printf("%s\t%s\n", p.ID, p.Dir)
+	}
+}
+
+func services(id string) {
+	st := loadState()
+	if st == nil {
+		return
+	}
+	if p, ok := st.Previews[id]; ok {
+		for _, n := range p.ServiceNames() {
+			fmt.Printf("%s\t%s\n", n, "https://"+p.Services[n].Host)
+		}
+	}
+}
+
+func projects() {
+	st := loadState()
+	if st == nil {
+		return
+	}
+	seen := map[string]bool{}
+	for _, p := range st.Sorted("") {
+		if !seen[p.Project] {
+			seen[p.Project] = true
+			fmt.Println(p.Project)
+		}
+	}
+}

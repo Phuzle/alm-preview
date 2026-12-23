@@ -1,0 +1,320 @@
+// Package manifest finds, reads and checks a project's preview manifest
+// (PLAN.md section 4).
+package manifest
+
+import (
+	"bytes"
+	"crypto/sha256"
+	"encoding/hex"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"os"
+	"path/filepath"
+	"slices"
+	"sort"
+	"strings"
+
+	"gopkg.in/yaml.v3"
+
+	"github.com/phuzle/alm-preview/internal/gitx"
+	"github.com/phuzle/alm-preview/internal/naming"
+)
+
+// RepoPath is where a manifest kept in the repository lives.
+const RepoPath = ".alm/preview.yml"
+
+// ComposeNames are the files compose itself looks for, in its order.
+var ComposeNames = []string{"compose.yaml", "compose.yml", "docker-compose.yaml", "docker-compose.yml"}
+
+// Manifest is a project's .alm/preview.yml.
+type Manifest struct {
+	Name     string              `yaml:"name"`
+	Match    []string            `yaml:"match,omitempty"`
+	Start    Start               `yaml:"start"`
+	Isolate  Isolate             `yaml:"isolate,omitempty"`
+	Services map[string]*Service `yaml:"services"`
+	Env      map[string]string   `yaml:"env,omitempty"`
+
+	// Hooks run code (M2). They're read now so trust covers them.
+	Hooks map[string]any `yaml:"hooks,omitempty"`
+
+	Path     string `yaml:"-"` // the file it was read from
+	Source   string `yaml:"-"` // "repo" or "local"
+	Root     string `yaml:"-"` // the folder paths are relative to: the one holding .alm/
+	Checkout string `yaml:"-"` // the git checkout holding Root (Root outside git)
+}
+
+// Start says how to bring the stack up.
+type Start struct {
+	Compose      []string `yaml:"compose,omitempty"`
+	Command      string   `yaml:"command,omitempty"`
+	Profiles     []string `yaml:"profiles,omitempty"`
+	EnvFile      string   `yaml:"env_file,omitempty"`
+	Ready        string   `yaml:"ready,omitempty"`         // wait (default) or none
+	ReadyTimeout int      `yaml:"ready_timeout,omitempty"` // seconds, default 300
+	Labels       *bool    `yaml:"labels,omitempty"`        // add alm.preview labels with an override file (default true)
+}
+
+// Isolate names the env vars that keep previews apart.
+type Isolate struct {
+	Project  string `yaml:"project,omitempty"`   // default COMPOSE_PROJECT_NAME
+	ImageTag string `yaml:"image_tag,omitempty"` // optional
+}
+
+// Service is one endpoint of a preview.
+type Service struct {
+	ContainerPort  int    `yaml:"container_port"`
+	PortEnv        string `yaml:"port_env,omitempty"`
+	Public         bool   `yaml:"public,omitempty"`
+	ComposeService string `yaml:"compose_service,omitempty"` // default: the service's own name
+	HTTPCheck      string `yaml:"http_check,omitempty"`      // a path polled until it answers below 500
+
+	// M2 fields, accepted now so manifests written for them still load.
+	Shareable  bool              `yaml:"shareable,omitempty"`
+	ConsumeEnv map[string]string `yaml:"consume_env,omitempty"`
+	Upstreams  map[string]string `yaml:"upstreams,omitempty"`
+}
+
+// Container is the compose service that runs s.
+func (s *Service) Container(name string) string {
+	if s.ComposeService != "" {
+		return s.ComposeService
+	}
+	return name
+}
+
+// Parse reads a manifest from YAML. Unknown fields are errors, so typos show.
+func Parse(b []byte) (*Manifest, error) {
+	var m Manifest
+	dec := yaml.NewDecoder(bytes.NewReader(b))
+	dec.KnownFields(true)
+	if err := dec.Decode(&m); err != nil {
+		if errors.Is(err, io.EOF) {
+			return nil, errors.New("the manifest is empty")
+		}
+		return nil, err
+	}
+	return &m, nil
+}
+
+// Load reads and checks the manifest at path, for the checkout at root.
+func Load(path, root, source string) (*Manifest, error) {
+	b, err := os.ReadFile(path)
+	if err != nil {
+		return nil, err
+	}
+	m, err := Parse(b)
+	if err != nil {
+		return nil, fmt.Errorf("%s: %w", path, err)
+	}
+	m.Path, m.Root, m.Source = path, root, source
+	if m.Name == "" && source == "local" {
+		m.Name = strings.TrimSuffix(filepath.Base(path), filepath.Ext(path))
+	}
+	m.defaults()
+	if err := m.Validate(); err != nil {
+		return nil, fmt.Errorf("%s: %w", path, err)
+	}
+	return m, nil
+}
+
+func (m *Manifest) defaults() {
+	if m.Isolate.Project == "" {
+		m.Isolate.Project = "COMPOSE_PROJECT_NAME"
+	}
+	if m.Start.Ready == "" {
+		m.Start.Ready = "wait"
+	}
+	if m.Start.ReadyTimeout == 0 {
+		m.Start.ReadyTimeout = 300
+	}
+	if len(m.Start.Compose) == 0 && m.Start.Command == "" && m.Root != "" {
+		for _, n := range ComposeNames {
+			if _, err := os.Stat(filepath.Join(m.Root, n)); err == nil {
+				m.Start.Compose = []string{n}
+				break
+			}
+		}
+	}
+	if len(m.Services) == 1 {
+		for _, s := range m.Services {
+			s.Public = true
+		}
+	}
+}
+
+// Validate says what's wrong with a manifest, all at once.
+func (m *Manifest) Validate() error {
+	var errs []string
+	add := func(f string, a ...any) { errs = append(errs, fmt.Sprintf(f, a...)) }
+	if m.Name == "" {
+		add("name is missing")
+	} else if !naming.ValidLabel(m.Name) || len(m.Name) > 30 {
+		add("name %q: use lower-case letters, digits and dashes, 30 at most", m.Name)
+	}
+	if len(m.Start.Compose) > 0 && m.Start.Command != "" {
+		add("start: give compose or command, not both")
+	}
+	if len(m.Start.Compose) == 0 && m.Start.Command == "" {
+		add("start: give compose files or a command (no compose file found)")
+	}
+	for _, f := range append(m.Start.Compose, m.Start.EnvFile) {
+		if filepath.IsAbs(f) || strings.HasPrefix(filepath.Clean(f), "..") {
+			add("start: %q must be a path inside the checkout", f)
+		}
+	}
+	if !slices.Contains([]string{"wait", "none"}, m.Start.Ready) {
+		add("start.ready is wait or none, not %q", m.Start.Ready)
+	}
+	if len(m.Services) == 0 {
+		add("services: name at least one")
+	}
+	var public []string
+	ports := map[string]string{}
+	for _, name := range m.ServiceNames() {
+		s := m.Services[name]
+		if s == nil {
+			add("services.%s is empty", name)
+			continue
+		}
+		if !naming.ValidService(name) {
+			add("services.%s: use lower-case letters, digits and dashes", name)
+		}
+		if s.ContainerPort < 1 || s.ContainerPort > 65535 {
+			add("services.%s.container_port is missing or out of range", name)
+		}
+		if s.Public {
+			public = append(public, name)
+		}
+		if s.PortEnv != "" {
+			if other, dup := ports[s.PortEnv]; dup {
+				add("services.%s and %s use the same port_env %s", other, name, s.PortEnv)
+			}
+			ports[s.PortEnv] = name
+		}
+	}
+	if len(public) > 1 {
+		add("only one service can be public: %s are", strings.Join(public, ", "))
+	}
+	if len(errs) > 0 {
+		return errors.New(strings.Join(errs, "\n  "))
+	}
+	return nil
+}
+
+// ServiceNames are the services, sorted.
+func (m *Manifest) ServiceNames() []string {
+	n := make([]string, 0, len(m.Services))
+	for k := range m.Services {
+		n = append(n, k)
+	}
+	sort.Strings(n)
+	return n
+}
+
+// Public is the public service's name, or "".
+func (m *Manifest) Public() string {
+	for _, n := range m.ServiceNames() {
+		if m.Services[n] != nil && m.Services[n].Public {
+			return n
+		}
+	}
+	return ""
+}
+
+// TrustHash is the hash approval is stored under: everything in the manifest
+// that decides what code runs and with which environment (start, isolate,
+// env, hooks). Services and match only pick ports and names.
+func (m *Manifest) TrustHash() string {
+	b, _ := json.Marshal(m.TrustedPart())
+	sum := sha256.Sum256(b)
+	return hex.EncodeToString(sum[:])
+}
+
+// TrustedPart is what TrustHash covers, shown to the user when asking.
+func (m *Manifest) TrustedPart() map[string]any {
+	part := map[string]any{"start": m.Start, "isolate": m.Isolate}
+	if len(m.Env) > 0 {
+		part["env"] = m.Env
+	}
+	if len(m.Hooks) > 0 {
+		part["hooks"] = m.Hooks
+	}
+	return part
+}
+
+// TrustedYAML renders TrustedPart for a prompt.
+func (m *Manifest) TrustedYAML() string {
+	b, _ := yaml.Marshal(m.TrustedPart())
+	return string(b)
+}
+
+// ErrNotFound means no manifest applies to a checkout.
+var ErrNotFound = errors.New("no preview manifest")
+
+// Find looks for the manifest that applies to dir: .alm/preview.yml in its
+// checkout, then a file in home/projects whose match names one of the
+// checkout's git remotes.
+func Find(dir, home string) (*Manifest, error) {
+	abs, err := filepath.Abs(dir)
+	if err != nil {
+		return nil, err
+	}
+	if real, err := filepath.EvalSymlinks(abs); err == nil {
+		abs = real // git answers with real paths (/private/var, not /var)
+	}
+	root := gitx.Toplevel(abs)
+	if root == "" {
+		root = abs
+	}
+	// The nearest .alm/preview.yml between dir and the checkout's root wins,
+	// so one repository can hold several projects.
+	for d := abs; ; d = filepath.Dir(d) {
+		for _, name := range []string{RepoPath, ".alm/preview.yaml"} {
+			p := filepath.Join(d, name)
+			if _, err := os.Stat(p); err == nil {
+				m, err := Load(p, d, "repo")
+				if m != nil {
+					m.Checkout = root
+				}
+				return m, err
+			}
+		}
+		if d == root || !strings.HasPrefix(d, root) || filepath.Dir(d) == d {
+			break
+		}
+	}
+	remotes := gitx.Remotes(root)
+	if home != "" && len(remotes) > 0 {
+		files, _ := filepath.Glob(filepath.Join(home, "projects", "*.yml"))
+		more, _ := filepath.Glob(filepath.Join(home, "projects", "*.yaml"))
+		for _, p := range append(files, more...) {
+			b, err := os.ReadFile(p)
+			if err != nil {
+				continue
+			}
+			var head struct {
+				Match []string `yaml:"match"`
+			}
+			if yaml.Unmarshal(b, &head) != nil {
+				continue
+			}
+			for _, want := range head.Match {
+				if slices.Contains(remotes, gitx.NormalizeRemote("https://"+strings.TrimPrefix(strings.TrimPrefix(want, "https://"), "http://"))) {
+					m, err := Load(p, root, "local")
+					if m != nil {
+						m.Checkout = root
+					}
+					return m, err
+				}
+			}
+		}
+	}
+	where := filepath.Join(root, RepoPath)
+	if home != "" {
+		where += " or " + filepath.Join(home, "projects", "NAME.yml")
+	}
+	return nil, fmt.Errorf("%w for %s (looked for %s; `alm pv init` drafts one)", ErrNotFound, root, where)
+}

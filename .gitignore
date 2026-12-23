@@ -1,2 +1,7 @@
 # Notes about real projects stay local: they may describe private codebases.
 notes/*.local.md
+
+# The program `alm plugins install ./ --link` runs; build with `make build`.
+/alm-preview
+/dist/
+/.test-tmp/

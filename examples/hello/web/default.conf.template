@@ -1,0 +1,7 @@
+server {
+    listen 80;
+    default_type text/plain;
+    location / {
+        return 200 "hello from ${PREVIEW_ID}\napi: ${API_URL}\n";
+    }
+}
