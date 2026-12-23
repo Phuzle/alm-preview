@@ -1,0 +1,9 @@
+services:
+  api:
+    depends_on: !override
+      db: {condition: service_healthy}
+    environment:
+      OIDC_URL: http://keycloak.sso-main:8080
+    networks: [default, shared]
+networks:
+  shared: {name: pvexp-shared, external: true}

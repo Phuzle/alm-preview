@@ -1,0 +1,11 @@
+# Stands in for the shared Keycloak from E1: answers on the shared network as
+# keycloak.sso-main:8080. Kept tiny so E2 needs no real Keycloak.
+name: pvexp-shared-fake
+services:
+  keycloak:
+    image: busybox:latest
+    command: ["sh", "-c", "mkdir -p /www/realms && echo SHARED-keycloak > /www/realms/demo && exec httpd -f -p 8080 -h /www"]
+    networks:
+      shared: {aliases: [keycloak.sso-main]}
+networks:
+  shared: {name: pvexp-shared, external: true}

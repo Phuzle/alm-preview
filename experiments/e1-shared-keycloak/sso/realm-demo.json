@@ -1,0 +1,40 @@
+{
+  "realm": "demo",
+  "enabled": true,
+  "sslRequired": "external",
+  "users": [
+    {
+      "username": "alice",
+      "enabled": true,
+      "email": "alice@example.test",
+      "emailVerified": true,
+      "firstName": "Alice",
+      "lastName": "Example",
+      "credentials": [{ "type": "password", "value": "alice", "temporary": false }]
+    }
+  ],
+  "clients": [
+    {
+      "clientId": "demo-app",
+      "name": "demo app (one client for every preview of the project)",
+      "enabled": true,
+      "publicClient": false,
+      "secret": "demo-app-secret",
+      "standardFlowEnabled": true,
+      "directAccessGrantsEnabled": true,
+      "redirectUris": [],
+      "webOrigins": [],
+      "attributes": { "pkce.code.challenge.method": "S256" }
+    },
+    {
+      "clientId": "demo-wild",
+      "name": "wildcard fallback test",
+      "enabled": true,
+      "publicClient": false,
+      "secret": "demo-wild-secret",
+      "standardFlowEnabled": true,
+      "redirectUris": ["https://*.demo.localhost/*"],
+      "webOrigins": ["+"]
+    }
+  ]
+}

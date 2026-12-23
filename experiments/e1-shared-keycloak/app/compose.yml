@@ -1,0 +1,31 @@
+# One "consumer" app. Started twice (projects pvexp-app-a and pvexp-app-b),
+# the way two previews of one project would be. It has no Keycloak of its own:
+# it joins the shared network and talks to keycloak.sso-main over it.
+services:
+  web:
+    image: node:22-alpine
+    command: ["node", "/app/server.mjs"]
+    working_dir: /app
+    volumes:
+      - ./server.mjs:/app/server.mjs:ro
+    mem_limit: 96m
+    environment:
+      SLUG: ${SLUG:?set SLUG}
+      PUBLIC_URL: https://${SLUG}.demo.localhost
+      OIDC_ISSUER: https://sso.localhost/realms/demo
+      OIDC_INTERNAL_BASE: http://keycloak.sso-main:8080
+      OIDC_CLIENTS: '{"demo-app":"demo-app-secret","demo-wild":"demo-wild-secret"}'
+      CORS_ORIGINS: ${CORS_ORIGINS:-}
+      PEER_API: ${PEER_API:-}
+    ports:
+      - "127.0.0.1::8080"
+    healthcheck:
+      test: ["CMD", "wget", "-qO-", "http://127.0.0.1:8080/healthz"]
+      interval: 2s
+      retries: 20
+    networks: [default, shared]
+
+networks:
+  shared:
+    name: pvexp-shared
+    external: true
