@@ -1,0 +1,32 @@
+# yaml-language-server: $schema=https://goreleaser.com/static/schema.json
+# Archives are named the way `alm plugins install` expects (alm docs/plugins.md):
+# alm-preview_OS_ARCH.tar.gz with the program and plugin.json at the top level,
+# plus checksums.txt.
+version: 2
+project_name: alm-preview
+
+before:
+  hooks:
+    - go mod tidy
+    - go test ./...
+    # plugin.json carries the release's version.
+    - sh -c 'sed -i.bak -E "s/\"version\": \"[^\"]*\"/\"version\": \"{{ .Version }}\"/" plugin.json && rm plugin.json.bak'
+
+builds:
+  - binary: alm-preview
+    env: [CGO_ENABLED=0]
+    goos: [darwin, linux]
+    goarch: [amd64, arm64]
+    flags: [-trimpath]
+    ldflags: ["-s -w -X main.version={{ .Version }}"]
+
+archives:
+  - name_template: "{{ .ProjectName }}_{{ .Os }}_{{ .Arch }}"
+    formats: [tar.gz]
+    files: [plugin.json, README.md]
+
+checksum:
+  name_template: checksums.txt
+
+changelog:
+  sort: asc

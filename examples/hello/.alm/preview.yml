@@ -1,0 +1,22 @@
+# alm-preview manifest for the hello example. See PLAN.md section 4.
+name: hello
+
+start:
+  compose: [compose.yaml]
+  ready: wait
+
+isolate:
+  project: COMPOSE_PROJECT_NAME
+
+services:
+  web:
+    container_port: 80
+    port_env: WEB_PORT
+    public: true
+  api:
+    container_port: 80
+    port_env: API_PORT
+
+env:
+  API_URL: "{{url.api}}"
+  PREVIEW_ID: "{{preview.id}}"
