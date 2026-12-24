@@ -2,7 +2,7 @@
 
 An alm plugin that runs one copy of a project's stack per worktree, branch or PR, gives each a readable address, and lets you switch, share and route between them from the CLI, MCP or a browser extension.
 
-**Status (24 Dec 2026):** approved by Shivam. M1 and the experiments E1/E2 are next. No GitHub repo yet: ask before creating it.
+**Status (24 Dec 2026):** approved by Shivam. M1 is built and merged; experiments E1, E1a and E2 ran (results in `experiments/RESULTS.md`, folded into section 7). M2 is next. No GitHub repo yet: ask before creating it.
 
 Items marked **(proposed)** are details Claude filled in and Shivam has not specifically confirmed.
 
@@ -106,9 +106,12 @@ Templates: `{{url.SERVICE}}`, `{{host.SERVICE}}`, `{{preview.slug}}`, `{{preview
 
 - **One hostname per preview is the default.** Each preview keeps its own cookies, logins, localStorage and service workers. Switching on one hostname (header routing, M2) is an option for shared-frontend cases, not the normal way.
 - `pv use` points `PROJECT.localhost` at another preview. Because the hostname stays the same, logins on it carry over between previews. That's the tradeoff for a fixed address; the per-preview hostnames don't have it.
+- **A shared Keycloak (M2) shares the sign-in across all previews**, whatever their own hostnames: its session cookie lives on its one hostname. Usually that's wanted. Signing in as different users in two previews at once needs separate browser profiles.
 - Stable addresses, not stable ports. Links use `alm proxy --source=docker CONTAINER:PORT`, which finds the port again after a container is recreated.
 
 ## 6. M1: one preview per worktree
+
+**Built and merged (24 Dec 2026).** Beyond this section it also has `pv trust DIR`, a read-only `doctor` MCP tool, `--yes` on `down` and `gc`, a kept record after `down` without `--volumes`, manifest keys `compose_service`, `http_check`, `ready_timeout` and `labels`, and the nearest `.alm/preview.yml` above a folder wins. Known gaps: a manifest from someone else's PR isn't always asked about yet, trust doesn't cover the compose files' contents, and volume sizes take about 26 s to read.
 
 No alm changes needed.
 
@@ -168,17 +171,27 @@ pv share ls
 
 - The provider's service joins a Docker network, `alm-pv-shared`, with an alias such as `keycloak.sso-main`.
 - The consumer doesn't start its own copy, joins that network, and gets the `consume_env` the manifest declares.
-- **Not starting its own copy is the hard part.** `depends_on: condition: service_healthy` fails when the service is scaled to 0. Options, to settle in experiment E2: a generated override that swaps the service for a small stub that reports healthy; compose profiles where the project uses them; or `docker compose up` with an explicit service list.
-- **Backchannel instead of calling through the proxy.** Browsers reach the shared service at its public hostname, and containers reach it on `alm-pv-shared`. Keycloak supports this (`KC_HOSTNAME` for the issuer, `KC_HOSTNAME_BACKCHANNEL_DYNAMIC` for internal calls), so tokens name the public issuer while backends never leave the Docker network. This avoids the proxy's loopback-only rule.
-- **Redirect URIs:** each consumer's hostname must be allowed by the provider. Hooks do it: `on_attach` / `on_detach` in the provider's manifest get the consumer's URLs as env and register or remove them (for Keycloak, through its admin API). A wildcard like `https://*.shop.localhost/*` is the simple fallback.
+- **Not starting its own copy: a generated override that replaces the service** (E2). Compose profiles fail ("depends on undefined service"), and an explicit service list still starts dependencies.
+  - Default: a **forwarder stub** with the original service's name, healthy when the shared one is reachable, so the project's own `keycloak:8080` keeps working.
+  - Option: an **inert healthy stub**, with every reference re-pointed through `consume_env`. Breaks config files that hard-code the service.
+  - The override must `!reset` the replaced service's ports, volumes and environment, which needs Compose 2.24 or later. `pv doctor` checks the version.
+- **Backchannel instead of calling through the proxy** (E1). Browsers reach the shared service at its public hostname, and containers reach it on `alm-pv-shared`. For Keycloak the provider needs all three of `KC_HOSTNAME` (the public issuer), `KC_HOSTNAME_BACKCHANNEL_DYNAMIC=true` (internal endpoints for internal callers) and `KC_PROXY_HEADERS=xforwarded`. Without the last, the public discovery lists `http://` endpoints, because the hop from alm's proxy is plain HTTP.
+- **Consumers that only take an issuer URL** (E1a). Many OIDC libraries fetch discovery from the issuer itself. A manifest option, `public_names: true` per consuming service, makes the override add `extra_hosts: HOST:host-gateway` for the shared hostnames and mount alm's CA (`~/.config/alm/proxy/ca.pem`). Trust is runtime-specific, so the project names it with `ca_env` (e.g. `NODE_EXTRA_CA_CERTS`) or a bundle path. Without `extra_hosts`, Docker resolves `*.localhost` to the container itself.
+- **Redirect URIs: hooks are the way.** `on_attach` / `on_detach` in the provider's manifest get the consumer's URLs as env and register or remove them (for Keycloak, through its admin API; E1 proved both). There is no safe wildcard: Keycloak only matches a wildcard at the end of a URI, so `https://*.shop.localhost/*` never matches. `https://*` works but allows any host; it is an explicit opt-in for a local Keycloak only, with a warning.
+- **Re-attach on restart.** A provider recreated without a volume loses its registrations. State records every attachment, and preview re-runs `on_attach` for each consumer still attached whenever the provider is started or recreated. `pv down` of a consumer runs `on_detach`.
+- Sharing is worth it: Keycloak took 5–6.5 minutes to become healthy and used about 520 MiB in E1.
 
-### Experiments before designing further
+### Experiments (done)
 
-| | Prove | How |
+Ran 24 Dec 2026 on Colima only; details in `experiments/RESULTS.md`.
+
+| | Proved | Result |
 |---|---|---|
-| E1 | A browser signs in through a shared Keycloak, and a backend in another preview accepts the token | Two small compose apps, one Keycloak, Colima and Docker Desktop |
-| E1a | Containers that must reach a `*.localhost` name can: resolution (some clients force `*.localhost` to loopback), reachability through the proxy, trust of `~/.config/alm/proxy/ca.pem` | Only if the backchannel isn't enough. If `.localhost` fails, try a `.test` ending |
-| E2 | Skipping a service a consumer `depends_on` | The three options above |
+| E1 | Shared Keycloak: a browser signs in through one preview and another preview's backend accepts the token | Works with no alm change, over the backchannel |
+| E1a | A container uses the public name `sso.localhost` itself | Works with `extra_hosts` to `host-gateway` and alm's CA. Colima's traffic reaches the proxy as loopback, so its loopback-only rule doesn't block it |
+| E2 | Skipping a service a consumer `depends_on` | Only a replacing override works (above) |
+
+Still to do: repeat E1a on Docker Desktop and OrbStack before deciding whether alm's proxy must accept connections from the Docker bridge; try curl and Go clients inside containers.
 
 ### Route rules needed from alm's proxy
 
@@ -192,7 +205,16 @@ Sent to the alm session as a request; it designs them for alm core. They must be
 | R4 | Add, replace and remove a group of links in one step, under a group name | A preview's links appear and go together; `pv use` swaps several at once |
 | R5 | `alm proxy ls --json` shows rules and groups | So preview and the extension can display them |
 
-Possibly later, only if E1a needs it: accepting connections from the Docker bridge for named hostnames.
+Also asked for, from the experiments:
+
+| | Ask | Why |
+|---|---|---|
+| R6 | Document the forwarded headers the proxy sends (`X-Forwarded-Proto`, `X-Forwarded-Host`, `X-Forwarded-For`, the original `Host`) and keep them stable | Keycloak and most OIDC servers depend on them |
+| R7 | An access log or a last-request time per link | M4's sleep needs to know when a preview was last used; `proxy.log` has errors only today. Not urgent |
+
+None of these is needed for shared services: E1 used one hostname per preview. R1–R3 serve the shared-frontend and per-tab cases; R4 matters already, since a preview makes several links one at a time and a failure halfway leaves some behind.
+
+Possibly later: accepting connections from the Docker bridge for named hostnames. Not needed on Colima; decide after testing Docker Desktop and OrbStack.
 
 ### Wiring a frontend to another backend
 
@@ -215,7 +237,7 @@ pv route shop/checkout --path /api/pay --to shop/payments.api   # live, needs R3
 
 ## 9. M4: sleep, wake and data
 
-- **Sleep:** previews idle for N hours (no proxied requests, judged from `alm proxy` logs or the API) are stopped. Default off **(proposed)**.
+- **Sleep:** previews idle for N hours (no proxied requests, judged from alm proxy's per-link last-request time, R7, or the API) are stopped. Default off **(proposed)**.
 - **Wake without core changes:** a sleeping preview's hostnames are relinked to preview's own API service, which shows a "starting…" page, starts the preview, then relinks back.
 - **Data seeding:** `pv up --data-from shop/main` copies the other preview's volumes before starting (`docker run --rm -v from:/from -v to:/to alpine cp -a`). Only volumes the manifest marks as copyable.
 - **Snapshots** **(proposed, maybe later):** `pv snapshot` / `pv restore` for a preview's volumes.
@@ -251,13 +273,13 @@ Shivam approved the plan on 24 Dec 2026. Taken as approved with it:
 Still open:
 
 1. Is `phuzle/alm-preview` public or private, and is it created now or once M1 works? Until then it is a local repo only.
-2. When do R1–R5 go to the alm session as a request? Proposed: after E1, so the rules match what the experiment shows. The alm session has the draft for information and was asked not to start.
+2. When do R1–R7 go to the alm session as a request? E1 is done; the experiments recommend sending R1–R6 now and R7 with M4. The alm session has only the R1–R5 draft, for information, and was asked not to start.
 
 ## 14. Order of work
 
 1. Plan approved.
-2. M1: manifest, `init`, `up`/`ls`/`status`/`use`/`open`/`logs`/`stop`/`start`/`down`/`gc`/`doctor`, MCP tools. Tried on a real project first (see `notes/`).
-3. E1, E2 experiments, in parallel with M1 once its skeleton exists.
-4. M2: shared services, hooks, `wire`; `route` once alm ships R1–R4.
+2. ~~M1~~: built and merged. Next for it: try it on a real project (see `notes/`).
+3. ~~E1, E1a, E2~~: done on Colima. E1a on Docker Desktop and OrbStack still to do.
+4. M2: shared services (replacing override, backchannel, `public_names`, hooks with re-attach), `wire`; `route` once alm ships R1–R4.
 5. M3: extension and local API.
 6. M4: sleep, wake, data.
