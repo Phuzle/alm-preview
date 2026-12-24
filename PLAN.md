@@ -273,7 +273,7 @@ Shivam approved the plan on 24 Dec 2026. Taken as approved with it:
 Still open:
 
 1. Is `phuzle/alm-preview` public or private, and is it created now or once M1 works? Until then it is a local repo only.
-2. When do R1–R7 go to the alm session as a request? E1 is done; the experiments recommend sending R1–R6 now and R7 with M4. The alm session has only the R1–R5 draft, for information, and was asked not to start.
+2. ~~When do the proxy asks go to the alm session?~~ R1–R6 sent as a request on 24 Dec 2026, R4 and R6 first. R7 goes with M4.
 
 ## 14. Order of work
 
