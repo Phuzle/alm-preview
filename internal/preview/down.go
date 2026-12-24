@@ -63,6 +63,16 @@ func (e *Env) planDown(ctx context.Context, st *state.State, p *state.Preview, v
 	for _, l := range links {
 		d.Items = append(d.Items, Item{Kind: "link", Name: "https://" + l})
 	}
+	if pr := st.Projects[p.Project]; pr != nil {
+		for _, r := range pr.Rules {
+			if r.HostOf == p.ID || r.Target == p.ID {
+				d.Items = append(d.Items, Item{Kind: "rule", Name: r.ID + " " + ruleKey(r) + " → " + r.Target})
+			}
+		}
+	}
+	for _, svc := range sortedKeys(p.Shares) {
+		d.Items = append(d.Items, Item{Kind: "hook", Name: "on_detach of " + p.Shares[svc].Provider + " for " + svc})
+	}
 	if volumes {
 		for _, v := range dock.Exists(ctx, "volume", p.Volumes) {
 			d.Items = append(d.Items, Item{Kind: "volume", Name: v, Size: sizes[v]})
@@ -146,10 +156,19 @@ func (e *Env) Down(ctx context.Context, key string, o DownOptions) (*DownResult,
 	if ok, res, err := e.confirmDeletion(ds, "down:"+p.ID, o, o.Volumes); !ok {
 		return res, err
 	}
+	consumers := st.Consumers(p.ID)
 	if err := e.remove(ctx, p, o.Volumes); err != nil {
 		return nil, err
 	}
-	return &DownResult{Done: true, Deletions: ds, Message: "removed " + p.ID}, nil
+	msg := "removed " + p.ID
+	if len(consumers) > 0 {
+		var ids []string
+		for _, a := range consumers {
+			ids = append(ids, a.Consumer)
+		}
+		msg += fmt.Sprintf("\n  still attached, until it's up again: %s", strings.Join(ids, ", "))
+	}
+	return &DownResult{Done: true, Deletions: ds, Message: msg}, nil
 }
 
 // confirmDeletion asks, checks --yes, or runs the two-step token. ok means go
@@ -195,19 +214,58 @@ func (e *Env) remove(ctx context.Context, p *state.Preview, volumes bool) error 
 	if err := dock.Compose(ctx, composeDir(p), os.Environ(), e.out(), e.out(), args...); err != nil {
 		errs = append(errs, err.Error())
 	}
+	// The project's group first: its rules on p's hostnames or pointing at
+	// p go, and so does the fixed address if p is current.
+	err := e.store().Update(func(st *state.State) error {
+		pr := st.Projects[p.Project]
+		if pr == nil {
+			return nil
+		}
+		if pr.Current == p.ID {
+			pr.Current = ""
+		}
+		kept := pr.Rules[:0]
+		for _, r := range pr.Rules {
+			if r.HostOf != p.ID && r.Target != p.ID && !(r.HostOf == "current" && pr.Current == "") {
+				kept = append(kept, r)
+			}
+		}
+		pr.Rules = kept
+		return nil
+	})
+	if err != nil {
+		return err
+	}
 	st, err := e.store().Load()
 	if err != nil {
 		return err
 	}
-	links := slices.Clone(p.Links)
-	pr := st.Projects[p.Project]
-	isCurrent := pr != nil && pr.Current == p.ID
-	if isCurrent && pr.CurrentLink != "" {
-		links = append(links, pr.CurrentLink)
+	if pr := st.Projects[p.Project]; pr != nil {
+		if pr.Group != "" {
+			if _, err := e.applyProject(ctx, p.Project); err != nil {
+				errs = append(errs, err.Error())
+			}
+		} else if pr.Current == "" && pr.CurrentLink != "" && st.HostOwner(pr.CurrentLink) == p.Project+" (current)" {
+			// A fixed address from before groups: remove it the old way.
+			if err := alm.Unlink(ctx, pr.CurrentLink); err != nil {
+				errs = append(errs, err.Error())
+			}
+		}
 	}
-	for _, l := range links {
-		if err := alm.Unlink(ctx, l); err != nil {
+	if p.Group != "" {
+		if err := alm.RemoveGroup(ctx, p.Group); err != nil {
 			errs = append(errs, err.Error())
+		}
+	} else {
+		for _, l := range p.Links { // links from before groups
+			if err := alm.Unlink(ctx, l); err != nil {
+				errs = append(errs, err.Error())
+			}
+		}
+	}
+	if len(p.Shares) > 0 {
+		for _, w := range e.detach(ctx, p, p.Shares) {
+			e.printf("warning: %s\n", w)
 		}
 	}
 	var keptVols, keptImgs []string
@@ -234,8 +292,22 @@ func (e *Env) remove(ctx context.Context, p *state.Preview, volumes bool) error 
 		if q == nil {
 			return nil
 		}
-		if pr := st.Projects[p.Project]; pr != nil && pr.Current == p.ID {
+		if pr := st.Projects[p.Project]; pr != nil && pr.Current == "" && len(pr.Rules) == 0 && pr.Group == "" {
 			delete(st.Projects, p.Project)
+		}
+		// Wires that point at p go; the frontends keep their current env
+		// until their next up.
+		for _, other := range st.Previews {
+			for svc, ups := range other.Wires {
+				for up, t := range ups {
+					if strings.HasPrefix(t, p.ID+".") {
+						delete(ups, up)
+					}
+				}
+				if len(ups) == 0 {
+					delete(other.Wires, svc)
+				}
+			}
 		}
 		if len(keptVols) == 0 && len(keptImgs) == 0 {
 			delete(st.Previews, p.ID)
@@ -243,6 +315,7 @@ func (e *Env) remove(ctx context.Context, p *state.Preview, volumes bool) error 
 		}
 		// Keep the record so the data can be removed later, and only by us.
 		q.Status, q.Links, q.Volumes, q.Images = "down", nil, keptVols, keptImgs
+		q.Group, q.Joined, q.Wires = "", nil, nil
 		for n, s := range q.Services {
 			s.Container = ""
 			q.Services[n] = s
@@ -252,6 +325,7 @@ func (e *Env) remove(ctx context.Context, p *state.Preview, volumes bool) error 
 	if err != nil {
 		errs = append(errs, err.Error())
 	}
+	e.dropNetwork(ctx)
 	if len(errs) > 0 {
 		return errors.New(strings.Join(errs, "\n"))
 	}

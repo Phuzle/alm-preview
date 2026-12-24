@@ -55,6 +55,9 @@ func CheckSlug(s string) error {
 	if len(s) > 40 {
 		return fmt.Errorf("%q is too long: 40 characters at most", s)
 	}
+	if s == ReservedSlug {
+		return fmt.Errorf("%q is reserved for the project's own proxy group: pick another name", s)
+	}
 	return nil
 }
 
@@ -87,3 +90,22 @@ func CurrentHost(project string) string { return project + "." + Domain }
 
 // URL is the https URL of a hostname.
 func URL(host string) string { return "https://" + host }
+
+// Group is the alm proxy group of a preview's own links: its compose project
+// name, pv-PROJECT-SLUG.
+func Group(project, slug string) string { return ComposeProject(project, slug) }
+
+// ProjectGroup is the alm proxy group of a project's fixed address and its
+// route rules: pv-PROJECT-current. The slug "current" is reserved for it.
+func ProjectGroup(project string) string { return "pv-" + project + "-current" }
+
+// ReservedSlug is the slug no preview may have.
+const ReservedSlug = "current"
+
+// SharedNetwork is the Docker network shared services and their users join.
+const SharedNetwork = "alm-pv-shared"
+
+// Alias is a service's name on the shared network: SERVICE.PROJECT-SLUG.
+func Alias(project, slug, service string) string {
+	return service + "." + project + "-" + slug
+}

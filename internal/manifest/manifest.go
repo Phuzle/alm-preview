@@ -37,8 +37,15 @@ type Manifest struct {
 	Services map[string]*Service `yaml:"services"`
 	Env      map[string]string   `yaml:"env,omitempty"`
 
-	// Hooks run code (M2). They're read now so trust covers them.
+	// Hooks run code on the host, so trust covers them: on_attach and
+	// on_detach run in a provider's checkout when a consumer starts or stops
+	// using one of its shared services.
 	Hooks map[string]any `yaml:"hooks,omitempty"`
+
+	// CAEnv names the env var that tells this project's runtime about an
+	// extra CA file, such as NODE_EXTRA_CA_CERTS. Services with public_names
+	// get it set to alm's CA mounted in the container.
+	CAEnv string `yaml:"ca_env,omitempty"`
 
 	Path     string `yaml:"-"` // the file it was read from
 	Source   string `yaml:"-"` // "repo" or "local"
@@ -71,10 +78,38 @@ type Service struct {
 	ComposeService string `yaml:"compose_service,omitempty"` // default: the service's own name
 	HTTPCheck      string `yaml:"http_check,omitempty"`      // a path polled until it answers below 500
 
-	// M2 fields, accepted now so manifests written for them still load.
-	Shareable  bool              `yaml:"shareable,omitempty"`
+	// Provider side: other previews may use this service (`pv up --share`).
+	// It joins the shared network with an alias.
+	Shareable bool `yaml:"shareable,omitempty"`
+
+	// Consumer side, when this service is replaced by a shared one.
+	// ConsumeEnv is env set for compose, with {{shared.*}} templates.
 	ConsumeEnv map[string]string `yaml:"consume_env,omitempty"`
-	Upstreams  map[string]string `yaml:"upstreams,omitempty"`
+	// Stub is what runs in its place: forwarder (default; a TCP forwarder
+	// with the service's name) or inert (a healthy no-op; every reference
+	// must go through consume_env).
+	Stub string `yaml:"stub,omitempty"`
+	// SkipWith are compose services only this one needs (its database);
+	// they get inert stubs too when it's shared.
+	SkipWith []string `yaml:"skip_with,omitempty"`
+
+	// PublicNames gives this service's container the shared services' public
+	// hostnames (extra_hosts to host-gateway) and alm's CA, for clients that
+	// only take an issuer URL.
+	PublicNames bool `yaml:"public_names,omitempty"`
+
+	// Upstreams name the env var that points this service at another one:
+	// upstream → VAR. `pv wire` sets VAR to another preview's service.
+	Upstreams map[string]string `yaml:"upstreams,omitempty"`
+}
+
+// HookNames are the hooks a manifest may have.
+var HookNames = []string{"on_attach", "on_detach"}
+
+// Hook is the command of a hook, or "".
+func (m *Manifest) Hook(name string) string {
+	s, _ := m.Hooks[name].(string)
+	return s
 }
 
 // Container is the compose service that runs s.
@@ -193,6 +228,27 @@ func (m *Manifest) Validate() error {
 				add("services.%s and %s use the same port_env %s", other, name, s.PortEnv)
 			}
 			ports[s.PortEnv] = name
+		}
+	}
+	for _, name := range m.ServiceNames() {
+		s := m.Services[name]
+		if s == nil {
+			continue
+		}
+		if !slices.Contains([]string{"", "forwarder", "inert"}, s.Stub) {
+			add("services.%s.stub is forwarder or inert, not %q", name, s.Stub)
+		}
+		for up, v := range s.Upstreams {
+			if v == "" || strings.ContainsAny(v, "= ") {
+				add("services.%s.upstreams.%s: give the env var it sets", name, up)
+			}
+		}
+	}
+	for k, v := range m.Hooks {
+		if !slices.Contains(HookNames, k) {
+			add("hooks.%s: known hooks are %s", k, strings.Join(HookNames, ", "))
+		} else if _, ok := v.(string); !ok {
+			add("hooks.%s is a shell command (a string)", k)
 		}
 	}
 	if len(public) > 1 {

@@ -248,3 +248,69 @@ func (t *tailBuf) Write(p []byte) (int, error) {
 }
 
 func (t *tailBuf) String() string { return string(t.b) }
+
+// NetworkExists reports whether a Docker network exists.
+func NetworkExists(ctx context.Context, name string) bool {
+	_, err := run(ctx, "network", "inspect", "--format", "{{.Name}}", name)
+	return err == nil
+}
+
+// CreateNetwork creates a bridge network, labelled as preview's.
+func CreateNetwork(ctx context.Context, name string) error {
+	_, err := run(ctx, "network", "create", "--label", PreviewLabel+"=shared", name)
+	return err
+}
+
+// NetworkInUse reports whether any container is attached to a network.
+func NetworkInUse(ctx context.Context, name string) bool {
+	s, err := run(ctx, "network", "inspect", "--format", "{{len .Containers}}", name)
+	return err == nil && strings.TrimSpace(s) != "0"
+}
+
+// RemoveNetwork removes a network.
+func RemoveNetwork(ctx context.Context, name string) error {
+	_, err := run(ctx, "network", "rm", name)
+	return err
+}
+
+// ConnectNetwork attaches a running container to a network with an alias.
+// Already being attached is fine.
+func ConnectNetwork(ctx context.Context, network, container, alias string) error {
+	_, err := run(ctx, "network", "connect", "--alias", alias, network, container)
+	if err != nil && strings.Contains(err.Error(), "already exists") {
+		return nil
+	}
+	return err
+}
+
+// WaitHealthy waits until no container of a project is starting its health
+// check, and fails when one is unhealthy or the time is up.
+func WaitHealthy(ctx context.Context, project string, timeout time.Duration) error {
+	deadline := time.Now().Add(timeout)
+	for {
+		cs, err := Containers(ctx, project)
+		if err != nil {
+			return err
+		}
+		waiting := ""
+		for _, c := range cs {
+			if c.Health == "unhealthy" {
+				return fmt.Errorf("%s is unhealthy", c.Name)
+			}
+			if c.State == "running" && c.Health == "starting" {
+				waiting = c.Name
+			}
+		}
+		if waiting == "" {
+			return nil
+		}
+		if time.Now().After(deadline) {
+			return fmt.Errorf("%s still starting after %s", waiting, timeout)
+		}
+		select {
+		case <-ctx.Done():
+			return ctx.Err()
+		case <-time.After(2 * time.Second):
+		}
+	}
+}

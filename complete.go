@@ -22,11 +22,16 @@ var subcommands = [][2]string{
 	{"gc", "Remove previews whose folder or branch is gone"},
 	{"doctor", "Check Docker, alm proxy and the manifest"},
 	{"trust", "Review and approve the manifest"},
+	{"share", "Shareable services and who uses them"},
+	{"wire", "Recreate a service with another preview's upstream"},
+	{"route", "Live header, cookie and path rules"},
 }
 
 var commandFlags = map[string][]string{
 	"init":   {"--local", "--name", "--compose", "--force"},
-	"up":     {"--name", "--no-build", "--profile"},
+	"up":     {"--name", "--no-build", "--profile", "--share", "--unshare"},
+	"route":  {"--to", "--path", "--header", "--cookie", "--service", "--current", "--json"},
+	"share":  {"--project", "--json"},
 	"ls":     {"--project", "--json", "--no-memory"},
 	"status": {"--json"},
 	"open":   {"--print"},
@@ -68,6 +73,23 @@ func complete(args []string) {
 	case "up", "init", "doctor", "trust":
 		if len(pos) == 0 {
 			fmt.Println("@dirs")
+		}
+	case "share":
+		if len(pos) == 0 {
+			fmt.Println("ls\tShareable services and who uses them")
+		}
+	case "route":
+		if len(pos) == 0 {
+			fmt.Println("ls\tList rules")
+			fmt.Println("rm\tRemove rules")
+			previewIDs()
+		}
+	case "wire":
+		switch len(pos) {
+		case 0:
+			previewIDs()
+		case 1:
+			services(pos[0])
 		}
 	case "status", "use", "stop", "start", "down", "rm":
 		if len(pos) == 0 {
