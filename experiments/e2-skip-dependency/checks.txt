@@ -1,0 +1,6 @@
+=== up -d --wait --scale keycloak=0   (volume before: 0)
+  kcdata volume after: 1
+  api started 6.2s after db (db healthy after ~3s)
+=== up -d --wait --no-deps db api worker   (volume before: 0)
+  kcdata volume after: 1
+  api started 4.7s after db (db healthy after ~3s)

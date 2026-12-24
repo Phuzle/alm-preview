@@ -1,0 +1,18 @@
+# Option A1: keycloak becomes an inert stub that is healthy at once; the api is
+# pointed at the shared one and joins the shared network.
+services:
+  keycloak:
+    image: busybox:latest
+    command: ["sh", "-c", "echo STUB keycloak; exec sleep 1d"]
+    environment: !reset {}
+    ports: !reset []
+    volumes: !reset []
+    healthcheck:
+      test: ["CMD", "true"]
+      interval: 1s
+  api:
+    environment:
+      OIDC_URL: http://keycloak.sso-main:8080
+    networks: [default, shared]
+networks:
+  shared: {name: pvexp-shared, external: true}

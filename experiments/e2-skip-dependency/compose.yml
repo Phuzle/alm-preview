@@ -1,0 +1,42 @@
+# A consumer project as its authors wrote it: it brings its own Keycloak and
+# its api waits for it to be healthy. Busybox stand-ins keep it tiny; what is
+# tested is Compose's behaviour, not Keycloak's.
+name: pvexp-consumer
+
+services:
+  keycloak:                       # the service a preview wants to skip
+    image: busybox:latest
+    command: ["sh", "-c", "echo OWN keycloak started; sleep 4; touch /tmp/ready; exec sleep 1d"]
+    environment:
+      KC_BOOTSTRAP_ADMIN_PASSWORD: admin
+    ports: ["127.0.0.1::8080"]
+    volumes: [kcdata:/data]
+    healthcheck:
+      test: ["CMD", "test", "-f", "/tmp/ready"]
+      interval: 1s
+      retries: 30
+
+  db:
+    image: busybox:latest
+    command: ["sh", "-c", "echo db started $$(date +%T); sleep 3; touch /tmp/ready; exec sleep 1d"]
+    healthcheck:
+      test: ["CMD", "test", "-f", "/tmp/ready"]
+      interval: 1s
+      retries: 30
+
+  api:
+    image: busybox:latest
+    environment:
+      OIDC_URL: http://keycloak:8080
+    command: ["sh", "-c", "echo api started $$(date +%T); for i in 1 2 3 4 5; do wget -qO- -T 2 $$OIDC_URL/realms/demo && break; sleep 1; done; echo; exec sleep 1d"]
+    depends_on:
+      keycloak: {condition: service_healthy}
+      db: {condition: service_healthy}
+
+  worker:
+    image: busybox:latest
+    command: ["sh", "-c", "echo worker started; exec sleep 1d"]
+    depends_on: [api]
+
+volumes:
+  kcdata: {}

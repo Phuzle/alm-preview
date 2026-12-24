@@ -1,0 +1,41 @@
+# The "provider" preview: one Keycloak shared by every other preview.
+# Browsers reach it as https://sso.localhost (alm proxy); containers reach it on
+# the shared network as http://keycloak.sso-main:8080 (backchannel).
+name: pvexp-sso
+
+services:
+  keycloak:
+    image: quay.io/keycloak/keycloak:26.4
+    command: ["start-dev", "--import-realm"]
+    environment:
+      KC_BOOTSTRAP_ADMIN_USERNAME: admin
+      KC_BOOTSTRAP_ADMIN_PASSWORD: admin
+      # Public (frontend) URL: becomes the token issuer and the browser URLs.
+      KC_HOSTNAME: https://sso.localhost
+      # Requests that arrive on another host (the backchannel) get backchannel
+      # URLs (token, jwks, userinfo...) for that host in discovery.
+      KC_HOSTNAME_BACKCHANNEL_DYNAMIC: "true"
+      # Without this, public discovery advertises http:// backchannel URLs,
+      # because Keycloak sees the plain-HTTP hop from alm proxy.
+      KC_PROXY_HEADERS: xforwarded
+      KC_HEALTH_ENABLED: "true"
+      JAVA_OPTS_KC_HEAP: "-Xms64m -Xmx384m"
+    mem_limit: 900m
+    ports:
+      - "127.0.0.1::8080"          # random host port; alm proxy finds it again
+    volumes:
+      - ./realm-demo.json:/opt/keycloak/data/import/realm-demo.json:ro
+    healthcheck:
+      test: ["CMD-SHELL", "exec 3<>/dev/tcp/127.0.0.1/9000 && printf 'GET /health/ready HTTP/1.0\\r\\n\\r\\n' >&3 && grep -q UP <&3"]
+      interval: 5s
+      timeout: 3s
+      retries: 60
+    networks:
+      default: {}
+      shared:
+        aliases: [keycloak.sso-main]
+
+networks:
+  shared:
+    name: pvexp-shared
+    external: true

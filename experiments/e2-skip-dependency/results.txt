@@ -1,0 +1,71 @@
+=== 0 baseline
+$ docker compose up -d --wait
+exit: 0
+running: api(Up 11 seconds) db(Up 16 seconds (healthy)) keycloak(Up 20 seconds (healthy)) worker(Up 10 seconds) 
+api log: api started 22:39:31 wget: can't connect to remote host (172.24.0.2): Connection refused wget: can't connect to remote host (172.24.0.2): Connection refused wge
+keycloak log: OWN keycloak started
+kc volume created: 1
+=== A1 stub override
+$ docker compose -f override-stub.yml up -d --wait
+exit: 0
+running: api(Up 10 seconds) db(Up 18 seconds (healthy)) keycloak(Up 18 seconds (healthy)) worker(Up 7 seconds) 
+api log: api started 22:40:49 SHARED-keycloak  
+keycloak log: STUB keycloak
+kc volume created: 0
+=== A2 forwarder override
+$ docker compose -f override-forwarder.yml up -d --wait
+exit: 0
+running: api(Up 21 seconds) db(Up 25 seconds (healthy)) keycloak(Up 24 seconds (healthy)) worker(Up 20 seconds) 
+api log: api started 22:41:48 SHARED-keycloak  
+keycloak log: /docker-entrypoint.sh: /docker-entrypoint.d/ is not empty, will attempt to perform configuration
+kc volume created: 0
+=== B1 profile override
+$ docker compose -f override-profile.yml up -d --wait
+exit: 1
+  | service "api" depends on undefined service "keycloak": invalid compose project
+running: 
+api log: 
+keycloak log: 
+kc volume created: 0
+=== B2 profile + drop dep
+$ docker compose -f override-profile.yml -f override-nodep.yml up -d --wait
+exit: 0
+running: api(Up 21 seconds) db(Up 26 seconds (healthy)) worker(Up 22 seconds) 
+api log: api started 22:43:28 SHARED-keycloak  
+keycloak log: 
+kc volume created: 0
+=== C1 service list
+$ docker compose up -d --wait db api worker
+exit: 0
+running: api(Up 10 seconds) db(Up 15 seconds (healthy)) keycloak(Up 15 seconds (healthy)) worker(Up 10 seconds) 
+api log: api started 22:44:54 wget: can't connect to remote host (172.24.0.3): Connection refused wget: can't connect to remote host (172.24.0.3): Connection refused wge
+keycloak log: OWN keycloak started
+kc volume created: 1
+=== C2 service list --no-deps
+$ docker compose up -d --wait --no-deps db api worker
+exit: 0
+running: api(Up 19 seconds) db(Up 28 seconds (healthy)) worker(Up 15 seconds) 
+api log: api started 22:47:32 wget: bad address 'keycloak:8080' wget: bad address 'keycloak:8080' wget: bad address 'keycloak:8080' wget: bad address 'keycloak:8080' wge
+keycloak log: 
+kc volume created: 1
+=== D  --scale keycloak=0
+$ docker compose up -d --wait --scale keycloak=0
+exit: 0
+running: api(Up 30 seconds) db(Up 44 seconds (healthy)) worker(Up 20 seconds) 
+api log: api started 22:49:33 wget: bad address 'keycloak:8080' wget: bad address 'keycloak:8080' wget: bad address 'keycloak:8080' wget: bad address 'keycloak:8080' wge
+keycloak log: 
+kc volume created: 1
+=== E1 drop dep + scale 0
+$ docker compose -f override-nodep.yml up -d --wait --scale keycloak=0
+exit: 0
+running: api(Up 12 seconds) db(Up 31 seconds (healthy)) worker(Up 9 seconds) 
+api log: api started 22:51:38 SHARED-keycloak  
+keycloak log: 
+kc volume created: 1
+=== E2 drop dep + service list
+$ docker compose -f override-nodep.yml up -d --wait db api worker
+exit: 0
+running: api(Up 28 seconds) db(Up 34 seconds (healthy)) worker(Up 8 seconds) 
+api log: api started 22:53:44 SHARED-keycloak  
+keycloak log: 
+kc volume created: 0

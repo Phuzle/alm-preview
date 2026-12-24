@@ -1,0 +1,24 @@
+# Option A2: keycloak becomes a forwarder to the shared one, so the project's
+# own "http://keycloak:8080" settings keep working unchanged.
+services:
+  keycloak:
+    image: nginx:alpine
+    command: ["nginx", "-g", "daemon off;"]
+    environment: !reset {}
+    ports: !reset []
+    volumes: !reset []
+    configs:
+      - source: fwd
+        target: /etc/nginx/nginx.conf
+    healthcheck:
+      test: ["CMD", "nc", "-z", "keycloak.sso-main", "8080"]
+      interval: 1s
+      retries: 30
+    networks: [default, shared]
+configs:
+  fwd:
+    content: |
+      events {}
+      stream { server { listen 8080; proxy_pass keycloak.sso-main:8080; } }
+networks:
+  shared: {name: pvexp-shared, external: true}
