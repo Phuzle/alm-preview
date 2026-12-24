@@ -1,0 +1,395 @@
+// Package api is the local HTTP API the browser extension talks to
+// (PLAN.md section 8). It runs as the plugin's service on 127.0.0.1, behind
+// https://preview.localhost, and calls the same code as the CLI.
+//
+// Every request needs an Origin from the allowed list (the extension) and a
+// Host of the API itself; everything but pairing also needs a token from
+// `alm pv pair`. Removing a preview always takes two calls: the first only
+// returns the list and a token.
+package api
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"net"
+	"net/http"
+	"strconv"
+	"strings"
+	"time"
+
+	"github.com/phuzle/alm-preview/internal/pairing"
+	"github.com/phuzle/alm-preview/internal/preview"
+	"github.com/phuzle/alm-preview/internal/state"
+)
+
+// Hostname is the API's address through alm's proxy.
+const Hostname = "preview.localhost"
+
+// Group is the alm proxy group of the API's link.
+const Group = "preview-api"
+
+// ExtensionOrigin is the origin of the unpacked extension in extension/: its
+// manifest's key fixes the ID.
+const ExtensionOrigin = "chrome-extension://ocibkcmekoflmdfahcmmldnhlhpbpejn"
+
+// ActionTimeout bounds start, stop, use and down. They don't follow the
+// request: closing the popup mustn't stop a compose command halfway.
+const ActionTimeout = 10 * time.Minute
+
+// Backend is what the API calls; Envs implements it with the CLI's code.
+type Backend interface {
+	List(ctx context.Context, memory bool) ([]preview.Row, error)
+	Hosts() ([]preview.HostInfo, error)
+	Status(ctx context.Context, id string) (*preview.Status, error)
+	Logs(ctx context.Context, id, service string, tail int) (string, error)
+	Start(ctx context.Context, id string) (string, error)
+	Stop(ctx context.Context, id string) (string, error)
+	Use(ctx context.Context, id string) (string, error)
+	Down(ctx context.Context, id string, volumes bool, token string) (*preview.DownResult, error)
+	Routes(ctx context.Context) ([]preview.RuleRow, error)
+	Route(ctx context.Context, o preview.RouteOptions) (*preview.RouteResult, error)
+	Unroute(ctx context.Context, rules []string) ([]state.Rule, error)
+}
+
+// Server is the API.
+type Server struct {
+	Backend Backend
+	Pairing pairing.Store
+	Origins []string // allowed Origin values
+	Version string
+	Port    int // the port it listens on, for the Host check
+
+	events *hub
+}
+
+// New makes a server.
+func New(b Backend, home string, origins []string, version string) *Server {
+	s := &Server{Backend: b, Pairing: pairing.Store{Home: home}, Origins: origins, Version: version}
+	s.events = newHub(s.snapshot)
+	return s
+}
+
+// Close stops the live-update poller.
+func (s *Server) Close() { s.events.close() }
+
+type ctxKey struct{}
+
+// Handler routes the API.
+func (s *Server) Handler() http.Handler {
+	m := http.NewServeMux()
+	m.HandleFunc("GET /api/health", s.health)
+	m.HandleFunc("POST /api/pair", s.pair)
+	m.HandleFunc("DELETE /api/pair", s.authed(s.unpair))
+	m.HandleFunc("GET /api/previews", s.authed(s.previews))
+	m.HandleFunc("GET /api/previews/{project}/{slug}", s.authed(s.status))
+	m.HandleFunc("GET /api/previews/{project}/{slug}/logs", s.authed(s.logs))
+	m.HandleFunc("POST /api/previews/{project}/{slug}/{action}", s.authed(s.action))
+	m.HandleFunc("GET /api/routes", s.authed(s.routes))
+	m.HandleFunc("POST /api/routes", s.authed(s.addRoute))
+	m.HandleFunc("POST /api/routes/remove", s.authed(s.removeRoutes))
+	m.HandleFunc("GET /api/events", s.authed(s.stream))
+	return s.guard(m)
+}
+
+// guard checks Host and Origin on every request, answers CORS preflights
+// and keeps answers out of caches.
+func (s *Server) guard(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if !s.hostOK(r.Host) {
+			fail(w, http.StatusForbidden, errors.New("wrong Host: use https://"+Hostname))
+			return
+		}
+		origin := r.Header.Get("Origin")
+		if !s.originOK(origin) {
+			fail(w, http.StatusForbidden, errors.New("this API only answers the alm-preview browser extension"))
+			return
+		}
+		h := w.Header()
+		h.Set("Access-Control-Allow-Origin", origin)
+		h.Set("Vary", "Origin")
+		h.Set("Cache-Control", "no-store")
+		h.Set("X-Content-Type-Options", "nosniff")
+		if r.Method == http.MethodOptions {
+			h.Set("Access-Control-Allow-Methods", "GET, POST, DELETE")
+			h.Set("Access-Control-Allow-Headers", "Authorization, Content-Type")
+			h.Set("Access-Control-Max-Age", "600")
+			w.WriteHeader(http.StatusNoContent)
+			return
+		}
+		next.ServeHTTP(w, r)
+	})
+}
+
+// hostOK allows the proxy's name and the loopback address itself, which
+// keeps DNS-rebinding pages out.
+func (s *Server) hostOK(host string) bool {
+	if host == Hostname {
+		return true
+	}
+	h, port, err := net.SplitHostPort(host)
+	if err != nil {
+		return false
+	}
+	if h == Hostname {
+		return true
+	}
+	return (h == "127.0.0.1" || h == "localhost") && port == strconv.Itoa(s.Port)
+}
+
+func (s *Server) originOK(o string) bool {
+	if o == "" || o == "null" {
+		return false
+	}
+	for _, a := range s.Origins {
+		if o == a {
+			return true
+		}
+	}
+	return false
+}
+
+func (s *Server) authed(fn http.HandlerFunc) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		secret, ok := strings.CutPrefix(r.Header.Get("Authorization"), "Bearer ")
+		if !ok {
+			fail(w, http.StatusUnauthorized, pairing.ErrBadToken)
+			return
+		}
+		t, err := s.Pairing.Check(strings.TrimSpace(secret), r.Header.Get("Origin"))
+		if err != nil {
+			fail(w, http.StatusUnauthorized, err)
+			return
+		}
+		fn(w, r.WithContext(context.WithValue(r.Context(), ctxKey{}, t)))
+	}
+}
+
+func (s *Server) health(w http.ResponseWriter, r *http.Request) {
+	reply(w, map[string]any{"ok": true, "version": s.Version, "api": 1})
+}
+
+func (s *Server) pair(w http.ResponseWriter, r *http.Request) {
+	var in struct {
+		Code string `json:"code"`
+		Name string `json:"name"`
+	}
+	if err := readJSON(r, &in); err != nil {
+		fail(w, http.StatusBadRequest, err)
+		return
+	}
+	if len(in.Name) > 60 {
+		in.Name = in.Name[:60]
+	}
+	t, secret, err := s.Pairing.Redeem(in.Code, r.Header.Get("Origin"), in.Name)
+	if errors.Is(err, pairing.ErrBadCode) {
+		time.Sleep(300 * time.Millisecond) // slows guessing; codes also die after a few misses
+		fail(w, http.StatusUnauthorized, err)
+		return
+	}
+	if err != nil {
+		fail(w, http.StatusInternalServerError, err)
+		return
+	}
+	reply(w, map[string]any{"id": t.ID, "name": t.Name, "token": secret})
+}
+
+func (s *Server) unpair(w http.ResponseWriter, r *http.Request) {
+	t := r.Context().Value(ctxKey{}).(*pairing.Token)
+	if _, err := s.Pairing.Remove([]string{t.ID}, false); err != nil {
+		fail(w, http.StatusInternalServerError, err)
+		return
+	}
+	reply(w, map[string]any{"removed": t.ID})
+}
+
+// Snapshot is what the popup shows, and what /api/events sends on a change.
+type Snapshot struct {
+	Previews []preview.Row      `json:"previews"`
+	Hosts    []preview.HostInfo `json:"hosts"`
+	Routes   []preview.RuleRow  `json:"routes"`
+}
+
+func (s *Server) snapshot(ctx context.Context, memory bool) (*Snapshot, error) {
+	rows, err := s.Backend.List(ctx, memory)
+	if err != nil {
+		return nil, err
+	}
+	hosts, err := s.Backend.Hosts()
+	if err != nil {
+		return nil, err
+	}
+	routes, err := s.Backend.Routes(ctx)
+	if err != nil {
+		return nil, err
+	}
+	return &Snapshot{Previews: rows, Hosts: hosts, Routes: routes}, nil
+}
+
+func (s *Server) previews(w http.ResponseWriter, r *http.Request) {
+	snap, err := s.snapshot(r.Context(), r.URL.Query().Get("memory") == "1")
+	if err != nil {
+		fail(w, statusOf(err), err)
+		return
+	}
+	reply(w, snap)
+}
+
+func pathID(r *http.Request) string { return r.PathValue("project") + "/" + r.PathValue("slug") }
+
+func (s *Server) status(w http.ResponseWriter, r *http.Request) {
+	st, err := s.Backend.Status(r.Context(), pathID(r))
+	if err != nil {
+		fail(w, statusOf(err), err)
+		return
+	}
+	reply(w, st)
+}
+
+func (s *Server) logs(w http.ResponseWriter, r *http.Request) {
+	tail, _ := strconv.Atoi(r.URL.Query().Get("tail"))
+	if tail <= 0 || tail > 500 {
+		tail = 40
+	}
+	text, err := s.Backend.Logs(r.Context(), pathID(r), r.URL.Query().Get("service"), tail)
+	if err != nil {
+		fail(w, statusOf(err), err)
+		return
+	}
+	reply(w, map[string]string{"text": text})
+}
+
+func (s *Server) action(w http.ResponseWriter, r *http.Request) {
+	id := pathID(r)
+	ctx, cancel := context.WithTimeout(context.Background(), ActionTimeout)
+	defer cancel()
+	defer s.events.poke()
+	var msg string
+	var err error
+	switch r.PathValue("action") {
+	case "start":
+		msg, err = s.Backend.Start(ctx, id)
+	case "stop":
+		msg, err = s.Backend.Stop(ctx, id)
+	case "use":
+		msg, err = s.Backend.Use(ctx, id)
+	case "down":
+		var in struct {
+			Volumes bool   `json:"volumes"`
+			Token   string `json:"token"`
+		}
+		if err := readJSON(r, &in); err != nil {
+			fail(w, http.StatusBadRequest, err)
+			return
+		}
+		res, err := s.Backend.Down(ctx, id, in.Volumes, in.Token)
+		if err != nil {
+			fail(w, statusOf(err), err)
+			return
+		}
+		reply(w, res)
+		return
+	default:
+		fail(w, http.StatusNotFound, fmt.Errorf("unknown action %q", r.PathValue("action")))
+		return
+	}
+	if err != nil {
+		fail(w, statusOf(err), err)
+		return
+	}
+	reply(w, map[string]string{"message": msg})
+}
+
+func (s *Server) routes(w http.ResponseWriter, r *http.Request) {
+	rows, err := s.Backend.Routes(r.Context())
+	if err != nil {
+		fail(w, statusOf(err), err)
+		return
+	}
+	reply(w, rows)
+}
+
+// addRoute adds a header rule: the extension's per-tab switch needs one per
+// target. Path and cookie rules stay with the CLI.
+func (s *Server) addRoute(w http.ResponseWriter, r *http.Request) {
+	var in struct {
+		ID      string `json:"id"`
+		Service string `json:"service"`
+		Current bool   `json:"current"`
+		To      string `json:"to"`
+		Header  string `json:"header"`
+	}
+	if err := readJSON(r, &in); err != nil {
+		fail(w, http.StatusBadRequest, err)
+		return
+	}
+	if in.ID == "" || in.To == "" || in.Header == "" {
+		fail(w, http.StatusBadRequest, errors.New("id, to and header ('NAME: VALUE') are required"))
+		return
+	}
+	defer s.events.poke()
+	ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
+	defer cancel()
+	res, err := s.Backend.Route(ctx, preview.RouteOptions{On: in.ID, Service: in.Service, Current: in.Current, To: in.To, Header: in.Header})
+	if err != nil {
+		fail(w, statusOf(err), err)
+		return
+	}
+	reply(w, res)
+}
+
+func (s *Server) removeRoutes(w http.ResponseWriter, r *http.Request) {
+	var in struct {
+		Rules []string `json:"rules"`
+	}
+	if err := readJSON(r, &in); err != nil || len(in.Rules) == 0 {
+		fail(w, http.StatusBadRequest, errors.New("rules is required"))
+		return
+	}
+	defer s.events.poke()
+	ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
+	defer cancel()
+	removed, err := s.Backend.Unroute(ctx, in.Rules)
+	if err != nil {
+		fail(w, statusOf(err), err)
+		return
+	}
+	reply(w, map[string]any{"removed": removed})
+}
+
+func readJSON(r *http.Request, v any) error {
+	b, err := io.ReadAll(io.LimitReader(r.Body, 64<<10))
+	if err != nil {
+		return err
+	}
+	if len(strings.TrimSpace(string(b))) == 0 {
+		return nil
+	}
+	if err := json.Unmarshal(b, v); err != nil {
+		return fmt.Errorf("bad JSON: %w", err)
+	}
+	return nil
+}
+
+func reply(w http.ResponseWriter, v any) {
+	w.Header().Set("Content-Type", "application/json")
+	_ = json.NewEncoder(w).Encode(v)
+}
+
+func fail(w http.ResponseWriter, code int, err error) {
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(code)
+	_ = json.NewEncoder(w).Encode(map[string]string{"error": err.Error()})
+}
+
+func statusOf(err error) int {
+	switch {
+	case errors.Is(err, state.ErrUnknown):
+		return http.StatusNotFound
+	case errors.Is(err, preview.ErrUntrusted):
+		return http.StatusConflict
+	}
+	return http.StatusInternalServerError
+}

@@ -1,0 +1,325 @@
+package api
+
+import (
+	"bufio"
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"net/http"
+	"net/http/httptest"
+	"strings"
+	"sync"
+	"testing"
+	"time"
+
+	"github.com/phuzle/alm-preview/internal/pairing"
+	"github.com/phuzle/alm-preview/internal/preview"
+	"github.com/phuzle/alm-preview/internal/state"
+)
+
+const ext = "chrome-extension://testext"
+
+// fake is a Backend whose down follows the same two steps as the real one:
+// a call without a token deletes nothing and hands out a token for the list.
+type fake struct {
+	mu      sync.Mutex
+	calls   []string
+	removed bool
+	rows    []preview.Row
+	issued  string
+}
+
+func (f *fake) log(s string) { f.mu.Lock(); f.calls = append(f.calls, s); f.mu.Unlock() }
+
+func (f *fake) List(ctx context.Context, memory bool) ([]preview.Row, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return append([]preview.Row{}, f.rows...), nil
+}
+func (f *fake) Hosts() ([]preview.HostInfo, error) {
+	return []preview.HostInfo{{Host: "a.hello.localhost", ID: "hello/a", Service: "web"}}, nil
+}
+func (f *fake) Status(ctx context.Context, id string) (*preview.Status, error) {
+	if id != "hello/a" {
+		return nil, fmt.Errorf("%w: %s", state.ErrUnknown, id)
+	}
+	return &preview.Status{ID: id}, nil
+}
+func (f *fake) Logs(ctx context.Context, id, service string, tail int) (string, error) {
+	return fmt.Sprintf("%s %s %d", id, service, tail), nil
+}
+func (f *fake) Start(ctx context.Context, id string) (string, error) {
+	f.log("start " + id)
+	return id + " started", nil
+}
+func (f *fake) Stop(ctx context.Context, id string) (string, error) {
+	f.log("stop " + id)
+	return id + " stopped", nil
+}
+func (f *fake) Use(ctx context.Context, id string) (string, error) {
+	return "", fmt.Errorf("%w: nope", preview.ErrUntrusted)
+}
+func (f *fake) Down(ctx context.Context, id string, volumes bool, token string) (*preview.DownResult, error) {
+	ds := []preview.Deletion{{ID: id, Volumes: volumes, Items: []preview.Item{{Kind: "container", Name: "pv-hello-a-web-1"}}}}
+	if token == "" {
+		f.issued = "tok1"
+		return &preview.DownResult{Deletions: ds, Token: f.issued, Message: "Nothing was deleted."}, nil
+	}
+	if token != f.issued {
+		return nil, errors.New("unknown or used token")
+	}
+	f.issued, f.removed = "", true
+	return &preview.DownResult{Done: true, Deletions: ds, Message: "removed " + id}, nil
+}
+func (f *fake) Routes(ctx context.Context) ([]preview.RuleRow, error) {
+	return []preview.RuleRow{}, nil
+}
+func (f *fake) Route(ctx context.Context, o preview.RouteOptions) (*preview.RouteResult, error) {
+	f.log("route " + o.On + " " + o.Header + " " + o.To)
+	return &preview.RouteResult{}, nil
+}
+func (f *fake) Unroute(ctx context.Context, rules []string) ([]state.Rule, error) {
+	return nil, nil
+}
+
+func setup(t *testing.T) (*Server, *fake, *httptest.Server) {
+	t.Helper()
+	f := &fake{rows: []preview.Row{{ID: "hello/a", State: "running"}}}
+	s := New(f, t.TempDir(), []string{ext}, "test")
+	ts := httptest.NewServer(s.Handler())
+	t.Cleanup(func() { ts.Close(); s.Close() })
+	// The Host check allows 127.0.0.1 on our own port only.
+	fmt.Sscanf(ts.URL[strings.LastIndexByte(ts.URL, ':')+1:], "%d", &s.Port)
+	return s, f, ts
+}
+
+type req struct {
+	method, path, body, origin, token, host string
+}
+
+func do(t *testing.T, ts *httptest.Server, r req) (int, map[string]any) {
+	t.Helper()
+	if r.method == "" {
+		r.method = "GET"
+	}
+	hr, _ := http.NewRequest(r.method, ts.URL+r.path, strings.NewReader(r.body))
+	if r.origin != "" {
+		hr.Header.Set("Origin", r.origin)
+	}
+	if r.token != "" {
+		hr.Header.Set("Authorization", "Bearer "+r.token)
+	}
+	if r.host != "" {
+		hr.Host = r.host
+	}
+	resp, err := http.DefaultClient.Do(hr)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer resp.Body.Close()
+	b, _ := io.ReadAll(resp.Body)
+	var m map[string]any
+	_ = json.Unmarshal(b, &m)
+	if m == nil {
+		m = map[string]any{"raw": string(b)}
+	}
+	return resp.StatusCode, m
+}
+
+func pair(t *testing.T, s *Server, ts *httptest.Server) string {
+	t.Helper()
+	code, _, err := s.Pairing.NewCode("test")
+	if err != nil {
+		t.Fatal(err)
+	}
+	st, m := do(t, ts, req{method: "POST", path: "/api/pair", origin: ext, body: `{"code":"` + code + `","name":"chrome"}`})
+	if st != 200 {
+		t.Fatalf("pair: %d %v", st, m)
+	}
+	return m["token"].(string)
+}
+
+func TestOriginAndHost(t *testing.T) {
+	s, _, ts := setup(t)
+	tok := pair(t, s, ts)
+	cases := []struct {
+		name string
+		r    req
+		want int
+	}{
+		{"no origin", req{path: "/api/previews", token: tok}, 403},
+		{"web page origin", req{path: "/api/previews", token: tok, origin: "https://evil.example"}, 403},
+		{"null origin", req{path: "/api/previews", token: tok, origin: "null"}, 403},
+		{"rebinding host", req{path: "/api/previews", token: tok, origin: ext, host: "evil.example:80"}, 403},
+		{"other loopback port", req{path: "/api/previews", token: tok, origin: ext, host: "127.0.0.1:1"}, 403},
+		{"proxy name", req{path: "/api/previews", token: tok, origin: ext, host: Hostname}, 200},
+		{"loopback", req{path: "/api/previews", token: tok, origin: ext}, 200},
+		{"health needs origin", req{path: "/api/health"}, 403},
+		{"health", req{path: "/api/health", origin: ext}, 200},
+	}
+	for _, c := range cases {
+		if got, m := do(t, ts, c.r); got != c.want {
+			t.Errorf("%s: %d, want %d (%v)", c.name, got, c.want, m)
+		}
+	}
+}
+
+func TestPreflight(t *testing.T) {
+	_, _, ts := setup(t)
+	hr, _ := http.NewRequest("OPTIONS", ts.URL+"/api/previews/hello/a/stop", nil)
+	hr.Header.Set("Origin", ext)
+	hr.Header.Set("Access-Control-Request-Method", "POST")
+	resp, err := http.DefaultClient.Do(hr)
+	if err != nil {
+		t.Fatal(err)
+	}
+	resp.Body.Close()
+	if resp.StatusCode != 204 || resp.Header.Get("Access-Control-Allow-Origin") != ext ||
+		!strings.Contains(resp.Header.Get("Access-Control-Allow-Headers"), "Authorization") {
+		t.Fatalf("preflight: %d %v", resp.StatusCode, resp.Header)
+	}
+}
+
+func TestToken(t *testing.T) {
+	s, f, ts := setup(t)
+	if st, _ := do(t, ts, req{path: "/api/previews", origin: ext}); st != 401 {
+		t.Fatalf("no token: %d", st)
+	}
+	if st, _ := do(t, ts, req{path: "/api/previews", origin: ext, token: "pvt_made_up"}); st != 401 {
+		t.Fatalf("made-up token: %d", st)
+	}
+	if st, _ := do(t, ts, req{method: "POST", path: "/api/previews/hello/a/stop", origin: ext}); st != 401 || len(f.calls) != 0 {
+		t.Fatalf("stop without token ran: %d %v", st, f.calls)
+	}
+	tok := pair(t, s, ts)
+	st, m := do(t, ts, req{path: "/api/previews", origin: ext, token: tok})
+	if st != 200 || len(m["previews"].([]any)) != 1 || len(m["hosts"].([]any)) != 1 {
+		t.Fatalf("previews: %d %v", st, m)
+	}
+	// A token only works from the origin it paired from.
+	s.Origins = append(s.Origins, "chrome-extension://second")
+	if st, _ := do(t, ts, req{path: "/api/previews", origin: "chrome-extension://second", token: tok}); st != 401 {
+		t.Fatalf("token from another origin: %d", st)
+	}
+	// Unpairing revokes this token.
+	if st, _ := do(t, ts, req{method: "DELETE", path: "/api/pair", origin: ext, token: tok}); st != 200 {
+		t.Fatalf("unpair: %d", st)
+	}
+	if st, _ := do(t, ts, req{path: "/api/previews", origin: ext, token: tok}); st != 401 {
+		t.Fatalf("after unpair: %d", st)
+	}
+}
+
+func TestPairing(t *testing.T) {
+	s, _, ts := setup(t)
+	if st, _ := do(t, ts, req{method: "POST", path: "/api/pair", origin: ext, body: `{"code":"WRONG-CODE"}`}); st != 401 {
+		t.Fatalf("wrong code: %d", st)
+	}
+	code, _, _ := s.Pairing.NewCode("")
+	if st, _ := do(t, ts, req{method: "POST", path: "/api/pair", origin: "https://evil.example", body: `{"code":"` + code + `"}`}); st != 403 {
+		t.Fatalf("pairing from a page: %d", st)
+	}
+	st, m := do(t, ts, req{method: "POST", path: "/api/pair", origin: ext, body: `{"code":"` + code + `"}`})
+	if st != 200 || m["token"] == nil {
+		t.Fatalf("pair: %d %v", st, m)
+	}
+	if st, _ := do(t, ts, req{method: "POST", path: "/api/pair", origin: ext, body: `{"code":"` + code + `"}`}); st != 401 {
+		t.Fatalf("code reused: %d", st)
+	}
+	toks, _ := pairing.Store{Home: s.Pairing.Home}.List()
+	if len(toks) != 1 || toks[0].Origin != ext {
+		t.Fatalf("tokens %+v", toks)
+	}
+}
+
+func TestActions(t *testing.T) {
+	s, f, ts := setup(t)
+	tok := pair(t, s, ts)
+	if st, m := do(t, ts, req{method: "POST", path: "/api/previews/hello/a/stop", origin: ext, token: tok}); st != 200 || m["message"] != "hello/a stopped" {
+		t.Fatalf("stop: %d %v", st, m)
+	}
+	if st, _ := do(t, ts, req{method: "POST", path: "/api/previews/hello/a/use", origin: ext, token: tok}); st != 409 {
+		t.Fatalf("untrusted use: %d", st)
+	}
+	if st, _ := do(t, ts, req{path: "/api/previews/hello/zz", origin: ext, token: tok}); st != 404 {
+		t.Fatalf("unknown preview: %d", st)
+	}
+	if st, _ := do(t, ts, req{method: "POST", path: "/api/previews/hello/a/explode", origin: ext, token: tok}); st != 404 {
+		t.Fatalf("unknown action: %d", st)
+	}
+	if st, m := do(t, ts, req{path: "/api/previews/hello/a/logs?service=web&tail=9999", origin: ext, token: tok}); st != 200 || m["text"] != "hello/a web 40" {
+		t.Fatalf("logs: %d %v", st, m)
+	}
+	if st, _ := do(t, ts, req{method: "POST", path: "/api/routes", origin: ext, token: tok, body: `{"id":"hello/a"}`}); st != 400 {
+		t.Fatalf("route without header: %d", st)
+	}
+	if st, _ := do(t, ts, req{method: "POST", path: "/api/routes", origin: ext, token: tok, body: `{"id":"hello/a","to":"hello/b","header":"X-Preview: b"}`}); st != 200 {
+		t.Fatalf("route: %d", st)
+	}
+	if f.calls[len(f.calls)-1] != "route hello/a X-Preview: b hello/b" {
+		t.Fatalf("calls %v", f.calls)
+	}
+}
+
+func TestDownTakesTwoSteps(t *testing.T) {
+	s, f, ts := setup(t)
+	tok := pair(t, s, ts)
+	st, m := do(t, ts, req{method: "POST", path: "/api/previews/hello/a/down", origin: ext, token: tok, body: `{"volumes":false}`})
+	if st != 200 || m["done"] == true || m["token"] != "tok1" || f.removed {
+		t.Fatalf("first call: %d %v removed=%v", st, m, f.removed)
+	}
+	items := m["deletions"].([]any)[0].(map[string]any)["items"].([]any)
+	if len(items) != 1 {
+		t.Fatalf("list %v", items)
+	}
+	if st, _ := do(t, ts, req{method: "POST", path: "/api/previews/hello/a/down", origin: ext, token: tok, body: `{"token":"forged"}`}); st == 200 || f.removed {
+		t.Fatalf("forged token: %d removed=%v", st, f.removed)
+	}
+	st, m = do(t, ts, req{method: "POST", path: "/api/previews/hello/a/down", origin: ext, token: tok, body: `{"token":"tok1"}`})
+	if st != 200 || m["done"] != true || !f.removed {
+		t.Fatalf("second call: %d %v", st, m)
+	}
+}
+
+func TestEvents(t *testing.T) {
+	old := PollEvery
+	PollEvery = 50 * time.Millisecond
+	defer func() { PollEvery = old }()
+	s, f, ts := setup(t)
+	tok := pair(t, s, ts)
+	hr, _ := http.NewRequest("GET", ts.URL+"/api/events", nil)
+	hr.Header.Set("Origin", ext)
+	hr.Header.Set("Authorization", "Bearer "+tok)
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	resp, err := http.DefaultClient.Do(hr.WithContext(ctx))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer resp.Body.Close()
+	if ct := resp.Header.Get("Content-Type"); ct != "text/event-stream" {
+		t.Fatalf("content type %q", ct)
+	}
+	sc := bufio.NewScanner(resp.Body)
+	sc.Buffer(make([]byte, 1<<20), 1<<20)
+	next := func() string {
+		for sc.Scan() {
+			if l, ok := strings.CutPrefix(sc.Text(), "data: "); ok {
+				return l
+			}
+		}
+		t.Fatalf("stream ended: %v", sc.Err())
+		return ""
+	}
+	if first := next(); !strings.Contains(first, `"running"`) {
+		t.Fatalf("first snapshot %s", first)
+	}
+	f.mu.Lock()
+	f.rows[0].State = "stopped"
+	f.mu.Unlock()
+	if second := next(); !strings.Contains(second, `"stopped"`) {
+		t.Fatalf("change not sent: %s", second)
+	}
+}

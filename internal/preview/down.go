@@ -136,7 +136,14 @@ type DownOptions struct {
 	Yes     bool   // the user already said yes (--yes)
 	Token   string // MCP's second call
 	MCP     bool   // two-step: without a token, only list
+	// TwoStep asks (two steps over MCP) even when no data goes: the
+	// browser extension confirms every removal with its list.
+	TwoStep bool
 }
+
+// asks says whether a down needs a yes (or two steps): data goes, or the
+// caller wants it for every removal.
+func (o DownOptions) asks() bool { return o.Volumes || o.TwoStep }
 
 // Down removes a preview: containers and links; with Volumes also its data.
 func (e *Env) Down(ctx context.Context, key string, o DownOptions) (*DownResult, error) {
@@ -153,7 +160,7 @@ func (e *Env) Down(ctx context.Context, key string, o DownOptions) (*DownResult,
 		return nil, err
 	}
 	ds := []Deletion{d}
-	if ok, res, err := e.confirmDeletion(ds, "down:"+p.ID, o, o.Volumes); !ok {
+	if ok, res, err := e.confirmDeletion(ds, "down:"+p.ID, o, o.asks()); !ok {
 		return res, err
 	}
 	consumers := st.Consumers(p.ID)
