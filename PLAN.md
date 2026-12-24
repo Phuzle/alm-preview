@@ -232,6 +232,7 @@ pv route shop/checkout --path /api/pay --to shop/payments.api   # live, needs R3
 - **Popup:** projects and previews with branch, commit, health and memory; start, stop, open, use, copy URL; last log lines.
 - **Badge and banner:** the toolbar badge shows which preview the current tab is on, worked out from its hostname. An optional thin page banner shows `checkout · feat/checkout · a1b2c3`.
 - **Per-tab backend (needs R1):** a `declarativeNetRequest` session rule scoped to the tab adds the routing header. Marked as for shared-frontend cases, with the cookie caveat from section 5.
+- **Check early:** load the same URL in two tabs with different header values and confirm neither gets the other's cached files. The proxy sends `Vary`, but whether Chrome's cache honours a header added by `declarativeNetRequest` is untested. Report the result to the alm session.
 - Destructive actions open a confirm in the popup with the same list as the CLI.
 - Shipped as an unpacked extension first; Chrome Web Store later **(proposed)**. Firefox after Chrome.
 
@@ -273,7 +274,7 @@ Shivam approved the plan on 24 Dec 2026. Taken as approved with it:
 Still open:
 
 1. Is `phuzle/alm-preview` public or private, and is it created now or once M1 works? Until then it is a local repo only.
-2. ~~When do the proxy asks go to the alm session?~~ R1–R6 sent as a request on 24 Dec 2026, R4 and R6 first. R7 goes with M4.
+2. ~~When do the proxy asks go to the alm session?~~ R1–R6 shipped in alm 0.11.0 (24 Dec 2026): `--if-header`, `--if-cookie`, `host/path` rules, `alm proxy apply GROUP` with per-name `--take=HOST`, `alm proxy ls --group NAME --json`, and the documented forwarded headers. Set `"alm": "0.11.0"` in plugin.json when first using them. R7 goes with M4.
 
 ## 14. Order of work
 
