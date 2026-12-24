@@ -2,7 +2,7 @@
 
 An alm plugin that runs one copy of a project's stack per worktree, branch or PR, gives each a readable address, and lets you switch, share and route between them from the CLI, MCP or a browser extension.
 
-**Status (24 Dec 2026):** approved by Shivam. M1 is built and merged; experiments E1, E1a and E2 ran (results in `experiments/RESULTS.md`, folded into section 7). M2 is built on its branch (`claude/m2-1b1b6c`), not merged yet; what changed from this plan is under "M2 as built" in section 7. M3 is next. No GitHub repo yet: ask before creating it.
+**Status (24 Dec 2026):** approved by Shivam. M1 is built and merged; experiments E1, E1a and E2 ran (results in `experiments/RESULTS.md`, folded into section 7). M2 is built and merged; what changed from this plan is under "M2 as built" in section 7. M3 is next. No GitHub repo yet: ask before creating it.
 
 Items marked **(proposed)** are details Claude filled in and Shivam has not specifically confirmed.
 
@@ -306,6 +306,6 @@ Still open:
 1. Plan approved.
 2. ~~M1~~: built and merged. Next for it: try it on a real project (see `notes/`).
 3. ~~E1, E1a, E2~~: done on Colima. E1a on Docker Desktop and OrbStack still to do.
-4. ~~M2~~: built on `claude/m2-1b1b6c` (shared services with the replacing override, backchannel, `public_names`, hooks with re-attach, `wire`, `route`, links in alm groups); not merged yet.
+4. ~~M2~~: built and merged (shared services with the replacing override, backchannel, `public_names`, hooks with re-attach, `wire`, `route`, links in alm groups).
 5. M3: extension and local API.
 6. M4: sleep, wake, data.
