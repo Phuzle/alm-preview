@@ -1,0 +1,48 @@
+# A consumer project as its authors would write it: it brings its own
+# Keycloak and its web waits for it. With `pv up --share keycloak=sso/main`,
+# preview's override replaces that Keycloak with a forwarder to the shared
+# one, so http://keycloak:8080 below keeps working unchanged.
+services:
+  web:
+    image: node:22-alpine
+    command: ["node", "/app/server.mjs"]
+    volumes: ["./server.mjs:/app/server.mjs:ro"]
+    mem_limit: 96m
+    ports: ["127.0.0.1:${WEB_PORT:-3000}:8080"]
+    environment:
+      SLUG: ${SLUG:-local}
+      PUBLIC_URL: ${PUBLIC_URL:-http://localhost:3000}
+      OIDC_ISSUER: ${OIDC_ISSUER:-http://localhost:8180/realms/demo}
+      OIDC_INTERNAL_BASE: http://keycloak:8080      # backchannel, through the forwarder when shared
+      OIDC_CLIENTS: '{"demo-app":"demo-app-secret"}'
+    healthcheck:
+      test: ["CMD", "wget", "-qO-", "http://127.0.0.1:8080/healthz"]
+      interval: 2s
+      retries: 20
+    depends_on:
+      keycloak: {condition: service_healthy}
+
+  keycloak:
+    image: quay.io/keycloak/keycloak:26.4
+    command: ["start-dev", "--import-realm"]
+    environment:
+      KC_BOOTSTRAP_ADMIN_USERNAME: admin
+      KC_BOOTSTRAP_ADMIN_PASSWORD: admin
+      KC_HOSTNAME: ${KC_HOSTNAME:-http://localhost:8180}
+      KC_HOSTNAME_BACKCHANNEL_DYNAMIC: "true"
+      KC_PROXY_HEADERS: xforwarded
+      KC_HEALTH_ENABLED: "true"
+      JAVA_OPTS_KC_HEAP: "-Xms64m -Xmx384m"
+    mem_limit: 900m
+    ports: ["127.0.0.1:${KEYCLOAK_PORT:-8180}:8080"]
+    volumes:
+      - ./keycloak/realm-demo.json:/opt/keycloak/data/import/realm-demo.json:ro
+      - kcdata:/opt/keycloak/data/h2
+    healthcheck:
+      test: ["CMD-SHELL", "exec 3<>/dev/tcp/127.0.0.1/9000 && printf 'GET /health/ready HTTP/1.0\\r\\n\\r\\n' >&3 && grep -q UP <&3"]
+      interval: 5s
+      timeout: 3s
+      retries: 150
+
+volumes:
+  kcdata: {}

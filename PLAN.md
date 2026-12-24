@@ -2,7 +2,7 @@
 
 An alm plugin that runs one copy of a project's stack per worktree, branch or PR, gives each a readable address, and lets you switch, share and route between them from the CLI, MCP or a browser extension.
 
-**Status (24 Dec 2026):** approved by Shivam. M1 is built and merged; experiments E1, E1a and E2 ran (results in `experiments/RESULTS.md`, folded into section 7). M2 is next. No GitHub repo yet: ask before creating it.
+**Status (24 Dec 2026):** approved by Shivam. M1 is built and merged; experiments E1, E1a and E2 ran (results in `experiments/RESULTS.md`, folded into section 7). M2 is built on its branch (`claude/m2-1b1b6c`), not merged yet; what changed from this plan is under "M2 as built" in section 7. M3 is next. No GitHub repo yet: ask before creating it.
 
 Items marked **(proposed)** are details Claude filled in and Shivam has not specifically confirmed.
 
@@ -162,6 +162,8 @@ If any step fails, the links made so far are removed and the containers are left
 
 ## 7. M2: shared services and routing
 
+**Built (24 Dec 2026)** on branch `claude/m2-1b1b6c`, needing alm 0.11.0; see "M2 as built" at the end of this section for what differs from the text below.
+
 ### Shared services
 
 ```
@@ -225,6 +227,29 @@ pv route shop/checkout --path /api/pay --to shop/payments.api   # live, needs R3
 
 `wire` sets the frontend's upstream env (declared in the manifest as `upstreams: {api: API_UPSTREAM}`) and recreates only that service. `route` needs no restart, but needs the frontend's traffic to go through the proxy, which is a manifest choice per project.
 
+### M2 as built
+
+Tested on Colima with Compose 5.8.1 and alm 0.12.0: unit tests for the override, groups, shares, hooks and state; integration tests for a shared Keycloak with two consumer previews signing in (including re-attach after the provider is recreated, and `on_detach`), header/cookie/path rules with a WebSocket, `use` as one apply, taking over pre-group links, and `wire`. Keycloak became healthy in 11 s this time, on a quieter VM than E1's.
+
+Changes from the text above, and why:
+
+| | Plan said | Built | Why |
+|---|---|---|---|
+| 1 | `consume_env` "the manifest declares" (unclear which) | On the **consumer's** service, with templates `{{shared.url}}`, `{{shared.host}}`, `{{shared.alias}}`, `{{shared.port}}`, `{{shared.internal}}`, `{{shared.id}}` | Env var names are the consumer's; the provider hands over only addresses, which keeps "no secrets beyond what's declared" (section 10) |
+| 2 | `--share keycloak=sso/main` | Also `SERVICE=ID.OTHER` for a provider service of another name; shares are remembered across `up`s; `--unshare SERVICE` | A plain `pv up` shouldn't silently go back to starting its own Keycloak |
+| 3 | Forwarder or inert stub | Per consumer service `stub: forwarder\|inert`, plus `skip_with: [...]` for services only the replaced one needs (its database), which get inert stubs | Otherwise a shared Keycloak's own Postgres would still start |
+| 4 | Forwarder stub | nginx stream proxy that resolves the alias through Docker's DNS on each connection | A fixed `proxy_pass` keeps the old address after the provider is recreated (E2 hadn't tried that); the test recreates it |
+| 5 | — | A shared service's `{{url.SERVICE}}` names the provider; the consumer links no hostname of its own for it | So `OIDC_ISSUER: "{{url.keycloak}}/realms/x"` works unchanged whether shared or not |
+| 6 | — | `alm-pv-shared` is created when missing, labelled, recorded, and removed when nothing uses it, only if preview created it | Cleanup rule |
+| 7 | `public_names: true` per consuming service | As planned; `ca_env` is top-level; the CA is mounted at `/etc/alm-preview/ca.pem` | Covered by unit tests only, not yet by an integration test |
+| 8 | Hooks in the provider's manifest | Top-level `hooks: {on_attach, on_detach}`, shell commands run on the host in the provider's checkout, 2-minute limit; env `PV_*` names the consumer, its URLs, the shared service and alm's CA. A failure is a warning recorded on the attachment (`share ls`). `pv start` of a provider waits for health before re-attaching | Hooks call the admin API on the public URL; a provider that's still starting would fail them |
+| 9 | `wire` sets the upstream env | The target joins `alm-pv-shared` at once with `docker network connect` (no restart) and stays on it at its next `up`; the upstream becomes `http://ALIAS:PORT`; wires are remembered; `--api -` resets | Recreating the target as well would be slower and needlessly disruptive |
+| 10 | `route --path … --to …` | Also `--header`, `--cookie`, `--service`, `--current` (the fixed address); `route ls`, `route rm RULE\|ID`. Rules live in the project's group `pv-PROJECT-current` even on a preview's own hostname (alm allows a group's rules on another group's link). A rule whose target or hostname is down waits in state; `down` removes rules on or to that preview | One place for every rule of a project, re-applied with `use` |
+| 11 | — | The slug `current` is reserved | It's the project group's name |
+| 12 | MCP tools for share, wire, route | `share_ls`, `routes` (read), `route`, `unroute` (write), `wire` (run), and `up` takes `share`/`unshare` (run) | Access matches what each changes |
+
+alm was used only through its commands; nothing was missing from it for M2. Known gaps: `public_names` isn't covered by an integration test; E1a on Docker Desktop and OrbStack is still to do; a provider taken down leaves its consumers attached (their forwarders turn unhealthy until it's back, then they re-attach); `wire` always gives `http://ALIAS:PORT`, with no path or scheme option; a provider's hooks are shared by all its shareable services (the env says which one).
+
 ## 8. M3: browser extension
 
 - **Local API:** a plugin service, `alm-preview serve-api`, on 127.0.0.1 at a random port, linked as `https://preview.localhost`. It wraps the same code as the CLI. Live updates over server-sent events.
@@ -281,6 +306,6 @@ Still open:
 1. Plan approved.
 2. ~~M1~~: built and merged. Next for it: try it on a real project (see `notes/`).
 3. ~~E1, E1a, E2~~: done on Colima. E1a on Docker Desktop and OrbStack still to do.
-4. M2: shared services (replacing override, backchannel, `public_names`, hooks with re-attach), `wire`; `route` once alm ships R1–R4.
+4. ~~M2~~: built on `claude/m2-1b1b6c` (shared services with the replacing override, backchannel, `public_names`, hooks with re-attach, `wire`, `route`, links in alm groups); not merged yet.
 5. M3: extension and local API.
 6. M4: sleep, wake, data.

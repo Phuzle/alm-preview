@@ -1,0 +1,27 @@
+# A consumer: runs on its own with its own Keycloak, or with the shared one:
+#   alm pv up --share keycloak=sso/main
+name: app
+
+start:
+  compose: [compose.yml]
+  ready_timeout: 600
+
+services:
+  web:
+    container_port: 8080
+    port_env: WEB_PORT
+    public: true
+  keycloak:
+    container_port: 8080
+    port_env: KEYCLOAK_PORT
+    # stub: forwarder is the default: a container named keycloak forwards
+    # to the shared one. consume_env is extra env for compose when shared.
+    consume_env:
+      KEYCLOAK_FROM: "{{shared.id}}"
+
+env:
+  SLUG: "{{preview.slug}}"
+  PUBLIC_URL: "{{url.web}}"
+  # {{url.keycloak}} is the shared Keycloak's address when it's shared.
+  OIDC_ISSUER: "{{url.keycloak}}/realms/demo"
+  KC_HOSTNAME: "{{url.keycloak}}"

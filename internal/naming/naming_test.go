@@ -71,3 +71,15 @@ func TestIDs(t *testing.T) {
 		t.Error(err)
 	}
 }
+
+func TestGroupsAndAlias(t *testing.T) {
+	if Group("shop", "checkout") != "pv-shop-checkout" || ProjectGroup("shop") != "pv-shop-current" {
+		t.Error("group names")
+	}
+	if Alias("sso", "main", "keycloak") != "keycloak.sso-main" {
+		t.Error("alias")
+	}
+	if CheckSlug("current") == nil {
+		t.Error("the reserved slug was accepted")
+	}
+}

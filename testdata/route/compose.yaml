@@ -1,0 +1,22 @@
+# Fixture for the route, wire and use integration test. Both services run
+# server.mjs; previews set the ports to 0.
+services:
+  web:
+    image: node:22-alpine
+    command: ["node", "/app/server.mjs"]
+    volumes: ["./server.mjs:/app/server.mjs:ro"]
+    ports: ["${WEB_PORT:-8080}:8080"]
+    mem_limit: 64m
+    environment:
+      ROLE: web
+      PREVIEW_ID: ${PREVIEW_ID:-local}
+      API_UPSTREAM: ${API_UPSTREAM:-http://api:8080}
+  api:
+    image: node:22-alpine
+    command: ["node", "/app/server.mjs"]
+    volumes: ["./server.mjs:/app/server.mjs:ro"]
+    ports: ["${API_PORT:-8081}:8080"]
+    mem_limit: 64m
+    environment:
+      ROLE: api
+      PREVIEW_ID: ${PREVIEW_ID:-local}

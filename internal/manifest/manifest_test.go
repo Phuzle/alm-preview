@@ -259,3 +259,40 @@ func TestFindNested(t *testing.T) {
 		t.Error("a nested manifest applied to the repository root")
 	}
 }
+
+func TestValidateM2(t *testing.T) {
+	m, err := Parse([]byte(`name: shop
+start: {compose: [c.yml]}
+ca_env: NODE_EXTRA_CA_CERTS
+services:
+  web: {container_port: 80, public: true, public_names: true, upstreams: {api: API_UPSTREAM}}
+  keycloak: {container_port: 8080, stub: inert, skip_with: [kcdb], consume_env: {OIDC: "{{shared.url}}"}}
+hooks:
+  on_attach: ./attach.sh add
+`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	m.defaults()
+	if err := m.Validate(); err != nil {
+		t.Fatal(err)
+	}
+	if m.Hook("on_attach") != "./attach.sh add" || m.Hook("on_detach") != "" {
+		t.Errorf("hooks: %v", m.Hooks)
+	}
+	h := m.TrustHash()
+	m.Hooks["on_attach"] = "./attach.sh add --other"
+	if m.TrustHash() == h {
+		t.Error("a changed hook kept the trust hash")
+	}
+	m.Hooks["on_attach"] = "./attach.sh add"
+	m.Services["keycloak"].Stub = "magic"
+	m.Services["web"].Upstreams["api"] = ""
+	m.Hooks["on_boot"] = "x"
+	err = m.Validate()
+	for _, want := range []string{"stub is forwarder or inert", "upstreams.api", "hooks.on_boot"} {
+		if err == nil || !strings.Contains(err.Error(), want) {
+			t.Errorf("want %q in %v", want, err)
+		}
+	}
+}

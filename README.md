@@ -2,14 +2,18 @@
 
 An [alm](https://github.com/phuzle/alm) plugin that runs one copy of a
 project's Docker Compose stack per worktree, each with its own readable
-`.localhost` addresses. See [PLAN.md](PLAN.md) for the design; this is
-milestone M1 (one preview per worktree).
+`.localhost` addresses. Previews can share heavy services (one Keycloak for
+all of them), and a frontend can be wired or routed to another preview's
+backend. See [PLAN.md](PLAN.md) for the design; this is milestone M2.
 
 ```sh
 cd ~/src/shop-checkout        # a worktree of a repo with .alm/preview.yml
 alm pv up                     # https://checkout.shop.localhost
 alm pv ls
 alm pv use shop/checkout      # https://shop.localhost shows this preview
+alm pv up --share keycloak=sso/main          # use sso/main's Keycloak instead of its own
+alm pv route shop/checkout --header 'X-Preview: b' --to shop/b   # live, no restart
+alm pv wire shop/checkout web --api shop/payments                # restart web with another api
 alm pv down --volumes
 ```
 
@@ -23,8 +27,9 @@ From this folder, so edits count after each build:
 make link        # go build -o alm-preview . && alm plugins install ./ --link
 ```
 
-Needs alm 0.10.0 or later with its proxy set up (`alm proxy setup`), Docker
-and `docker compose`.
+Needs alm 0.11.0 or later with its proxy set up (`alm proxy setup`), Docker
+and `docker compose`. Shared services need Compose 2.24 or later
+(`alm pv doctor` checks).
 
 ## The manifest
 
@@ -58,6 +63,9 @@ URL (CORS origins, redirect URIs) should use `{{url.SERVICE}}`. Templates:
 `alm.preview=ID`), and per service `compose_service` (when the compose name
 differs) and `http_check` (a path polled until it answers below 500).
 
+Keys for M2 are in [Shared services](#shared-services) and
+[Wiring and routing](#wiring-and-routing).
+
 **Trust.** The first `up` of a manifest, and any `up` after its `start`,
 `isolate`, `env` or `hooks` change, shows those parts and asks. Approvals are
 kept by hash in `$ALM_PLUGIN_HOME/trust.json`. Without a terminal (MCP) an
@@ -73,11 +81,145 @@ untrusted manifest is refused; `alm pv trust DIR` approves it from a terminal.
 | Other services | `https://SERVICE.SLUG.PROJECT.localhost` |
 | Current (`pv use`) | `https://PROJECT.localhost` |
 
+The slug `current` is reserved: `pv-PROJECT-current` is the project's proxy
+group.
+
+## Shared services
+
+One preview provides a service; previews of any project use it instead of
+starting their own copy. [examples/shared-keycloak](examples/shared-keycloak)
+is a working pair.
+
+```yaml
+# provider (.alm/preview.yml of sso)
+services:
+  keycloak: {container_port: 8080, public: true, shareable: true}
+env:
+  KC_HOSTNAME: "{{url.keycloak}}"
+hooks:
+  on_attach: sh hooks/keycloak-redirects.sh add      # run on the host, in this checkout
+  on_detach: sh hooks/keycloak-redirects.sh remove
+```
+
+```yaml
+# consumer (.alm/preview.yml of shop)
+ca_env: NODE_EXTRA_CA_CERTS          # how this runtime trusts an extra CA (for public_names)
+services:
+  keycloak:
+    container_port: 8080
+    stub: forwarder                  # default; or inert
+    skip_with: [keycloak-db]         # services only it needs: inert stubs too
+    consume_env:                     # extra env for compose while shared
+      OIDC_INTERNAL: "{{shared.internal}}"
+  api: {container_port: 9000, public_names: true}
+env:
+  OIDC_ISSUER: "{{url.keycloak}}/realms/shop"   # the shared one's URL while shared
+```
+
+```sh
+cd ~/src/sso && alm pv up                         # the provider, once
+cd ~/src/shop-checkout && alm pv up --share keycloak=sso/main
+alm pv share ls
+alm pv up --unshare keycloak                      # its own copy again
+```
+
+- A shareable service joins the Docker network `alm-pv-shared` with the alias
+  `SERVICE.PROJECT-SLUG` (`keycloak.sso-main`). Preview creates the network
+  when it's missing and removes it, if it created it, when nothing uses it.
+- The consumer gets a generated compose override (in
+  `$ALM_PLUGIN_HOME/overrides/`, never in the checkout) that replaces its own
+  service. The default **forwarder** is an `nginx:alpine` TCP forwarder with
+  the service's name, healthy when the shared one answers, so the project's
+  `keycloak:8080` and its `depends_on` keep working. It looks the shared
+  service up again on each connection, so a recreated provider is found. An
+  **inert** stub (`busybox`) only stays healthy; then every service of the
+  consumer joins the network and must reach the shared one through
+  `consume_env`. The override `!reset`s the replaced service's ports, volumes,
+  env, build and so on, which needs Compose 2.24 or later.
+- `{{url.SERVICE}}` and `{{host.SERVICE}}` of a shared service name the
+  provider's address. `consume_env` adds `{{shared.url}}`, `{{shared.host}}`,
+  `{{shared.alias}}`, `{{shared.port}}`, `{{shared.internal}}`
+  (`http://ALIAS:PORT`) and `{{shared.id}}`. A consumer gets nothing else from
+  the provider.
+- `public_names: true` on a consumer's service is for clients that only take
+  an issuer URL and fetch it themselves: the container gets `extra_hosts`
+  entries pointing the shared hostnames at `host-gateway`, and alm's CA
+  mounted at `/etc/alm-preview/ca.pem`, named by `ca_env` when set. Otherwise
+  Docker resolves `*.localhost` to the container itself.
+- Shares are remembered: a later `up` keeps them until `--unshare`.
+- **Hooks** belong to the provider and are covered by trust. `on_attach` runs
+  after a consumer's `up`, and again for every attached consumer whenever the
+  provider is brought up or started, since a recreated provider may have lost
+  what they registered. `on_detach` runs on the consumer's `down` and on
+  `--unshare`. They get `PV_HOOK`, `PV_PROVIDER_ID`, `PV_PROVIDER_SERVICE`,
+  `PV_SHARED_URL`, `PV_SHARED_HOST`, `PV_SHARED_ALIAS`, `PV_SHARED_PORT`,
+  `PV_CONSUMER_ID`, `PV_CONSUMER_PROJECT`, `PV_CONSUMER_SLUG`,
+  `PV_CONSUMER_SERVICE`, `PV_CONSUMER_URL` (its public URL), `PV_CONSUMER_URLS`
+  and `PV_ALM_CA`. Hooks must be safe to run twice. A failing hook is a
+  warning; `share ls` shows it. If the provider's manifest changed and isn't
+  approved again, its hooks don't run.
+- **Keycloak** as a provider needs `KC_HOSTNAME` (the public issuer),
+  `KC_HOSTNAME_BACKCHANNEL_DYNAMIC=true` and `KC_PROXY_HEADERS=xforwarded`.
+  Redirect URIs can't be a host wildcard in Keycloak, so register each
+  consumer from `on_attach`. Signing in once signs in every preview, since
+  Keycloak's cookie is on its one hostname.
+
+## Wiring and routing
+
+**`wire`** restarts one service with an upstream pointed at another preview:
+
+```yaml
+services:
+  web: {container_port: 8080, public: true, upstreams: {api: API_UPSTREAM}}
+```
+
+```sh
+alm pv wire shop/checkout web --api shop/payments        # or api=shop/payments.backend
+alm pv wire shop/checkout web --api -                    # back to its own
+```
+
+The target joins `alm-pv-shared` at once (no restart) and stays on it at its
+next `up`; the frontend gets `API_UPSTREAM=http://api.shop-payments:PORT` and
+only its container is recreated. Compose must read the variable, e.g.
+`API_UPSTREAM: ${API_UPSTREAM:-http://api:8080}`. Wires are remembered.
+
+**`route`** adds live rules in alm's proxy, with no restart:
+
+```sh
+alm pv route shop/checkout --header 'X-Preview: b' --to shop/b       # on checkout's own hostname
+alm pv route shop/checkout --cookie preview=b --to shop/b
+alm pv route shop/checkout --path /api/pay --to shop/payments.api    # prefix kept
+alm pv route shop/checkout --current --path /api --to shop/b.api     # on https://shop.localhost
+alm pv route ls
+alm pv route rm r1a2b3c       # or a preview ID: every rule on or to it
+```
+
+Conditions combine; a rule matching the same way replaces the old one.
+WebSockets follow the rules. Rules on one hostname share its cookies and
+storage, whichever preview answers. Taking a preview down removes rules on or
+to it.
+
+## Proxy groups
+
+Links are made through alm's groups (alm 0.11.0), so each change is one
+`alm proxy apply` that either happens whole or not at all:
+
+| Group | Holds |
+|---|---|
+| `pv-PROJECT-SLUG` | the preview's own hostnames |
+| `pv-PROJECT-current` | `PROJECT.localhost` and every `route` rule of the project |
+
+`pv use` is one apply of the project's group. Links made by M1, before
+groups, are moved into a group with `--take` the first time, and only those
+that `state.json` says preview created. `pv status` reads both groups with
+`alm proxy ls --group NAME --json` and lists anything state expects that alm
+no longer has (a rule removed by hand); `up` or `use` puts it back.
+
 ## Commands
 
 ```
 init [DIR] [--local] [--name N] [--compose F] [--force]
-up [DIR] [--name S] [--no-build] [--profile P]
+up [DIR] [--name S] [--no-build] [--profile P] [--share SERVICE=ID[.SERVICE]] [--unshare SERVICE]
 ls [--project P] [--json] [--no-memory]
 status [ID] [--json]
 use ID
@@ -88,6 +230,10 @@ down [ID] [--volumes] [--yes]
 gc [--yes]
 doctor [DIR] [--json]
 trust [DIR]
+share ls [--project P] [--json]
+wire ID SERVICE --UPSTREAM ID[.SERVICE]
+route ID --to ID[.SERVICE] [--path P] [--header 'N: V'] [--cookie N=V] [--service S | --current]
+route ls [PROJECT] [--json] | route rm RULE|ID…
 ```
 
 An ID left out means the preview of the current folder. `down` keeps volumes
@@ -98,9 +244,10 @@ and images (and a record of them) unless `--volumes`; `down --volumes` and
 
 State is `$ALM_PLUGIN_HOME/state.json`. Preview only stops, removes or relinks
 what that file says it created: containers of its `pv-…` compose projects, the
-volumes and images recorded for them, and the hostnames it linked. It never
-edits alm's files; links are made with `alm proxy` and removed with
-`alm proxy rm`. A hostname alm already links that preview didn't make is
+volumes and images recorded for them, the hostnames and rules in its proxy
+groups, and the `alm-pv-shared` network if it created it. It never edits alm's
+files; it runs `alm proxy apply` and `alm proxy rm --group`. A hostname alm
+already links that preview didn't make, or that another group holds, is
 refused, not taken over.
 
 ## MCP tools
@@ -109,19 +256,22 @@ alm serves them as `alm_preview_TOOL`:
 
 | Tool | Access |
 |---|---|
-| `ls`, `status`, `logs`, `doctor` | read |
-| `use` | write |
-| `up`, `stop`, `start` | run (refused for an untrusted manifest) |
+| `ls`, `status`, `logs`, `doctor`, `share_ls`, `routes` | read |
+| `use`, `route`, `unroute` | write (proxy changes only) |
+| `up` (with `share`, `unshare`), `stop`, `start`, `wire` | run (refused for an untrusted manifest) |
 | `down`, `gc` | run. With data: the first call deletes nothing and returns the list and a token; a second call with that token deletes exactly that list |
 
 ## Development
 
 ```sh
 make test          # unit tests
-make integration   # brings up examples/hello twice in Docker, links, swaps, removes
+make integration   # examples/hello and testdata/route in Docker: links, groups, use, route, wire
+ALM_PREVIEW_KEYCLOAK=1 make integration   # also examples/shared-keycloak (about five minutes)
 ```
 
-The integration test needs Docker, alm's proxy and `nginx:alpine`. It works
+The integration tests need Docker, alm's proxy, `nginx:alpine` and
+`node:22-alpine` (and `quay.io/keycloak/keycloak:26.4`, `curl` and `jq` for
+the Keycloak one). It works
 under `.test-tmp/` in the repository because Docker VMs such as Colima share
 only the home folder. [examples/hello](examples/hello) is a two-service stack
 to try by hand.

@@ -1,0 +1,14 @@
+name: routefix
+start:
+  compose: [compose.yaml]
+services:
+  web:
+    container_port: 8080
+    port_env: WEB_PORT
+    public: true
+    upstreams: {api: API_UPSTREAM}
+  api:
+    container_port: 8080
+    port_env: API_PORT
+env:
+  PREVIEW_ID: "{{preview.id}}"
