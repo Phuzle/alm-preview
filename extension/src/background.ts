@@ -1,0 +1,152 @@
+// The service worker: keeps a recent snapshot for the badge and banner, and
+// owns the per-tab header rules.
+
+import { Api } from "./lib/api";
+import { dropTab, headerOf, reconcile, setHeader, type Change, type TabState } from "./lib/rules";
+import { badgeFor, findHost, findRow, hostnameOf, type Snapshot } from "./lib/state";
+import type { Message } from "./messages";
+
+const FRESH_MS = 5000;
+let snap: Snapshot | undefined;
+let snapAt = 0;
+let loading: Promise<Snapshot | undefined> | undefined;
+
+async function token(): Promise<string | undefined> {
+  const { token } = await chrome.storage.local.get("token");
+  return token as string | undefined;
+}
+
+async function snapshot(force = false): Promise<Snapshot | undefined> {
+  if (!force && snap && Date.now() - snapAt < FRESH_MS) return snap;
+  if (loading) return loading;
+  loading = (async () => {
+    const t = await token();
+    if (!t) return undefined;
+    try {
+      snap = await new Api(t).snapshot(false);
+      snapAt = Date.now();
+    } catch {
+      // Keep the last one; the badge goes stale rather than blank.
+    }
+    return snap;
+  })().finally(() => (loading = undefined));
+  return loading;
+}
+
+// ---- per-tab headers ----
+
+async function tabState(): Promise<TabState> {
+  const { tabs } = await chrome.storage.session.get("tabs");
+  return (tabs as TabState) ?? {};
+}
+
+// Changes are applied one at a time so two quick clicks can't race.
+let queue: Promise<unknown> = Promise.resolve();
+function serial<T>(fn: () => Promise<T>): Promise<T> {
+  const p = queue.then(fn, fn);
+  queue = p.catch(() => undefined);
+  return p;
+}
+
+async function apply(c: Change) {
+  await chrome.declarativeNetRequest.updateSessionRules({
+    removeRuleIds: c.remove,
+    addRules: c.add as chrome.declarativeNetRequest.Rule[],
+  });
+  await chrome.storage.session.set({ tabs: c.state });
+}
+
+async function reconcileRules() {
+  await serial(async () => {
+    const rules = await chrome.declarativeNetRequest.getSessionRules();
+    const tabs = await chrome.tabs.query({});
+    await apply(reconcile(await tabState(), rules.map((r) => r.id), tabs.map((t) => t.id!).filter(Boolean)));
+  });
+}
+
+chrome.tabs.onRemoved.addListener((tabId) => {
+  serial(async () => apply(dropTab(await tabState(), tabId)));
+});
+
+// ---- badge ----
+
+async function updateBadge(tabId: number, url?: string) {
+  const s = await snapshot();
+  const host = hostnameOf(url);
+  const b = badgeFor(s, url, headerOf(await tabState(), tabId, host));
+  await chrome.action.setBadgeText({ tabId, text: b?.text ?? "" });
+  if (b) {
+    await chrome.action.setBadgeBackgroundColor({ tabId, color: b.color });
+    await chrome.action.setBadgeTextColor?.({ tabId, color: "#ffffff" });
+  }
+  await chrome.action.setTitle({ tabId, title: b ? `alm-preview\n${b.title}` : "alm-preview" });
+}
+
+async function updateAllBadges() {
+  for (const t of await chrome.tabs.query({})) {
+    if (t.id !== undefined) updateBadge(t.id, t.url).catch(() => undefined);
+  }
+}
+
+chrome.tabs.onActivated.addListener(async ({ tabId }) => {
+  const t = await chrome.tabs.get(tabId).catch(() => undefined);
+  if (t) updateBadge(tabId, t.url).catch(() => undefined);
+});
+chrome.tabs.onUpdated.addListener((tabId, info, tab) => {
+  if (info.url || info.status === "complete") updateBadge(tabId, tab.url).catch(() => undefined);
+});
+
+chrome.runtime.onStartup.addListener(() => {
+  reconcileRules();
+});
+chrome.runtime.onInstalled.addListener(() => {
+  reconcileRules();
+  updateAllBadges();
+});
+
+// ---- messages from the popup and the banner ----
+
+chrome.runtime.onMessage.addListener((msg: Message, sender, reply) => {
+  handle(msg, sender).then(reply, (e) => reply({ error: String(e?.message ?? e) }));
+  return true; // answer asynchronously
+});
+
+async function handle(msg: Message, sender: chrome.runtime.MessageSender): Promise<unknown> {
+  switch (msg.type) {
+    case "page-info": {
+      // From the banner: what is this page, and should the banner show?
+      const { banner } = await chrome.storage.local.get("banner");
+      const tabId = sender.tab?.id;
+      const host = hostnameOf(sender.tab?.url ?? msg.url);
+      const s = await snapshot();
+      const info = findHost(s, host);
+      return {
+        show: Boolean(banner) && Boolean(info),
+        info,
+        row: info ? findRow(s, info.id) : undefined,
+        header: headerOf(await tabState(), tabId, host),
+      };
+    }
+    case "tab-headers":
+      return (await tabState())[String(msg.tabId)] ?? {};
+    case "set-header":
+      return serial(async () => {
+        await apply(setHeader(await tabState(), msg.tabId, msg.host, msg.header));
+        const t = await chrome.tabs.get(msg.tabId).catch(() => undefined);
+        if (t) await updateBadge(msg.tabId, t.url);
+        return { ok: true };
+      });
+    case "snapshot":
+      // The popup has a newer one: badges follow it.
+      snap = msg.snapshot;
+      snapAt = Date.now();
+      await updateAllBadges();
+      return { ok: true };
+    case "refresh":
+      await snapshot(true);
+      await updateAllBadges();
+      return { ok: true };
+  }
+}
+
+reconcileRules();

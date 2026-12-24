@@ -4,4 +4,17 @@ server {
     location / {
         return 200 "hello from ${PREVIEW_ID}\napi: ${API_URL}\n";
     }
+    # For checking that a browser doesn't reuse one backend's cached file for
+    # another when a header picks the backend (PLAN.md section 8): the page
+    # is never cached, the script is cached for ten minutes.
+    location = /cache-check.html {
+        default_type text/html;
+        add_header Cache-Control "no-store";
+        return 200 "<!doctype html><title>cache check</title><p id=page>page from ${PREVIEW_ID}</p><p id=script>script: none</p><script src=/cache-check.js></script><script>document.getElementById('script').textContent = 'script from ' + window.servedBy;</script>\n";
+    }
+    location = /cache-check.js {
+        default_type application/javascript;
+        add_header Cache-Control "public, max-age=600";
+        return 200 "window.servedBy = '${PREVIEW_ID}';\n";
+    }
 }

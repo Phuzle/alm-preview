@@ -1,4 +1,4 @@
-.PHONY: build test integration link
+.PHONY: build test integration link extension
 
 build:
 	go build -o alm-preview .
@@ -13,3 +13,7 @@ integration: build
 # Install this folder as the plugin, so edits count after `make build`.
 link: build
 	alm plugins install ./ --link
+
+# The browser extension: load extension/dist as an unpacked extension.
+extension:
+	cd extension && npm install --no-audit --no-fund && npm run typecheck && npm test && npm run build
