@@ -147,6 +147,12 @@ type Status struct {
 	Others     []string        `json:"other_containers,omitempty"` // containers of no manifest service
 	Volumes    []string        `json:"volumes,omitempty"`
 	Updated    time.Time       `json:"updated"`
+
+	Shares    map[string]*state.Share      `json:"shares,omitempty"`    // services it takes from other previews
+	Consumers []state.Attachment           `json:"consumers,omitempty"` // previews using its services
+	Wires     map[string]map[string]string `json:"wires,omitempty"`
+	Rules     []state.Rule                 `json:"rules,omitempty"`  // route rules on or to it
+	Groups    []GroupCheck                 `json:"groups,omitempty"` // what alm has against what state expects
 }
 
 // Status is `pv status ID`.
@@ -180,8 +186,17 @@ func (e *Env) Status(ctx context.Context, key string) (*Status, error) {
 				ss.HostPort = dock.HostPort(ctx, c.Name, svc.ContainerPort)
 			}
 		}
-		if r, ok := routes[svc.Host]; ok {
+		if sh, shared := p.Shares[n]; shared {
+			ss.Link = "shared from " + sh.Provider
+			ss.URL = naming.URL(sh.Host)
+			if r, ok := routes[sh.Host]; ok && r.Status != "" {
+				ss.Link += " (" + r.Status + ")"
+			}
+		} else if r, ok := routes[svc.Host]; ok {
 			ss.Link = r.Status
+			if p.Group != "" && r.Group != p.Group {
+				ss.Link += ", not in " + p.Group
+			}
 		}
 		s.Services = append(s.Services, ss)
 	}
@@ -190,10 +205,74 @@ func (e *Env) Status(ctx context.Context, key string) (*Status, error) {
 			s.Others = append(s.Others, fmt.Sprintf("%s (%s)", c.Name, c.State))
 		}
 	}
+	s.Shares, s.Wires, s.Consumers = p.Shares, p.Wires, st.Consumers(p.ID)
+	s.Groups, s.Rules = e.checkGroups(ctx, st, p)
 	return s, nil
 }
 
-// Use points PROJECT.localhost at a preview's public service.
+// checkGroups reads p's group and its project's group from alm (`alm proxy
+// ls --group NAME --json`) and says what state expects that alm lacks, such
+// as a rule removed by hand or with its link.
+func (e *Env) checkGroups(ctx context.Context, st *state.State, p *state.Preview) ([]GroupCheck, []state.Rule) {
+	var checks []GroupCheck
+	if p.Group != "" && p.Status != "down" {
+		want, err := previewEntries(p)
+		if err == nil {
+			rs, err := alm.Group(ctx, p.Group)
+			if err == nil {
+				checks = append(checks, CompareEntries(p.Group, want, alm.Entries(p.Group, rs)))
+			}
+		}
+	}
+	pr := st.Projects[p.Project]
+	if pr == nil {
+		return checks, nil
+	}
+	var mine []state.Rule
+	for _, r := range pr.Rules {
+		if r.HostOf == p.ID || r.Target == p.ID {
+			mine = append(mine, r)
+		}
+	}
+	if pr.Group == "" {
+		return checks, mine
+	}
+	want, _ := ProjectEntries(st, p.Project)
+	rs, err := alm.Group(ctx, pr.Group)
+	if err != nil {
+		return checks, mine
+	}
+	have := alm.Entries(pr.Group, rs)
+	// Only what concerns p: its hostnames, its containers, or the fixed
+	// address when it's current.
+	hosts, targets := map[string]bool{}, map[string]bool{}
+	for _, n := range p.ServiceNames() {
+		hosts[p.Services[n].Host] = true
+		if c := p.Services[n].Container; c != "" {
+			targets[fmt.Sprintf("%s:%d", c, p.Services[n].ContainerPort)] = true
+		}
+	}
+	if pr.Current == p.ID {
+		hosts[pr.CurrentLink] = true
+	}
+	keep := func(es []alm.Entry) []alm.Entry {
+		var out []alm.Entry
+		for _, e := range es {
+			if hosts[e.Host] || targets[e.Target] {
+				out = append(out, e)
+			}
+		}
+		return out
+	}
+	c := CompareEntries(pr.Group, keep(want), keep(have))
+	if len(c.Missing) > 0 || len(c.Extra) > 0 || len(keep(want)) > 0 {
+		checks = append(checks, c)
+	}
+	return checks, mine
+}
+
+// Use points PROJECT.localhost at a preview's public service: one
+// `alm proxy apply` of the project's group, which also carries its rules.
 func (e *Env) Use(ctx context.Context, key string) (string, error) {
 	p, st, err := e.Lookup(key)
 	if err != nil {
@@ -203,9 +282,11 @@ func (e *Env) Use(ctx context.Context, key string) (string, error) {
 	if pub == "" {
 		return "", fmt.Errorf("%s has no public service: mark one `public: true` in the manifest", p.ID)
 	}
+	if _, shared := p.Shares[pub]; shared {
+		return "", fmt.Errorf("%s's public service %s is another preview's; use that preview", p.ID, pub)
+	}
 	svc := p.Services[pub]
-	container := svc.Container
-	if container == "" {
+	if svc.Container == "" || p.Status == "down" {
 		cs, err := dock.Containers(ctx, p.ComposeProject)
 		if err != nil {
 			return "", err
@@ -214,28 +295,50 @@ func (e *Env) Use(ctx context.Context, key string) (string, error) {
 		if !ok {
 			return "", fmt.Errorf("%s has no %s container: start it with `alm pv up`", p.ID, svc.ComposeService)
 		}
-		container = c.Name
+		svc.Container = c.Name
 	}
 	host := naming.CurrentHost(p.Project)
 	routes, err := alm.Routes(ctx)
 	if err != nil {
 		return "", err
 	}
-	if err := claimHost(routes, st, host, p.Project+" (current)"); err != nil {
+	if err := claimHost(routes, st, host, p.Project+" (current)", naming.ProjectGroup(p.Project)); err != nil {
 		return "", err
 	}
-	if err := alm.LinkContainer(ctx, host, container, svc.ContainerPort); err != nil {
-		return "", err
-	}
+	var prev *state.Project
 	err = e.store().Update(func(st *state.State) error {
 		pr := st.Proj(p.Project)
+		c := *pr
+		prev = &c
 		pr.Current, pr.CurrentLink = p.ID, host
+		if q := st.Previews[p.ID]; q != nil {
+			s := q.Services[pub]
+			s.Container = svc.Container
+			q.Services[pub] = s
+		}
 		return nil
 	})
 	if err != nil {
 		return "", err
 	}
-	return fmt.Sprintf("%s → %s (%s)", naming.URL(host), p.ID, pub), nil
+	warn, err := e.applyProject(ctx, p.Project)
+	if err != nil {
+		// Put the record back: alm changed nothing.
+		_ = e.store().Update(func(st *state.State) error {
+			if prev.Current == "" && len(prev.Rules) == 0 && prev.Group == "" {
+				delete(st.Projects, p.Project)
+			} else {
+				st.Projects[p.Project] = prev
+			}
+			return nil
+		})
+		return "", err
+	}
+	msg := fmt.Sprintf("%s → %s (%s)", naming.URL(host), p.ID, pub)
+	for _, w := range warn {
+		msg += "\n  warning: " + w
+	}
+	return msg, nil
 }
 
 // OpenURL is the URL `pv open` opens.
@@ -294,7 +397,22 @@ func (e *Env) Stop(ctx context.Context, key string) (string, error) {
 
 // Start starts a stopped preview's containers again.
 func (e *Env) Start(ctx context.Context, key string) (string, error) {
-	return e.stopStart(ctx, key, "start", "up")
+	msg, err := e.stopStart(ctx, key, "start", "up")
+	if err != nil {
+		return msg, err
+	}
+	// A provider that has consumers registers them again once it's healthy.
+	p, st, err := e.Lookup(key)
+	if err == nil && len(st.Consumers(p.ID)) > 0 {
+		e.printf("waiting for %s to be healthy before re-attaching its consumers…\n", p.ID)
+		if err := dock.WaitHealthy(ctx, p.ComposeProject, 10*time.Minute); err != nil {
+			return msg + "\n  warning: consumers not re-attached: " + err.Error(), nil
+		}
+		for _, w := range e.reattach(ctx, p.ID) {
+			msg += "\n  warning: " + w
+		}
+	}
+	return msg, nil
 }
 
 func (e *Env) stopStart(ctx context.Context, key, verb, status string) (string, error) {

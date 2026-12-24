@@ -1,0 +1,26 @@
+# The provider: one Keycloak that previews of other projects share.
+# Browsers reach it at its preview hostname (KC_HOSTNAME, set by the
+# manifest); containers reach it on the shared network through the alias
+# preview gives it, with backchannel URLs for that host.
+services:
+  keycloak:
+    image: quay.io/keycloak/keycloak:26.4
+    command: ["start-dev", "--import-realm"]
+    environment:
+      KC_BOOTSTRAP_ADMIN_USERNAME: admin
+      KC_BOOTSTRAP_ADMIN_PASSWORD: admin
+      KC_HOSTNAME: ${KC_HOSTNAME:-http://localhost:8180}
+      KC_HOSTNAME_BACKCHANNEL_DYNAMIC: "true"   # internal callers get internal URLs
+      KC_PROXY_HEADERS: xforwarded              # alm's proxy hop is plain HTTP
+      KC_HEALTH_ENABLED: "true"
+      JAVA_OPTS_KC_HEAP: "-Xms64m -Xmx384m"
+    mem_limit: 900m
+    ports:
+      - "127.0.0.1:${KEYCLOAK_PORT:-8180}:8080"
+    volumes:
+      - ./realm-demo.json:/opt/keycloak/data/import/realm-demo.json:ro
+    healthcheck:
+      test: ["CMD-SHELL", "exec 3<>/dev/tcp/127.0.0.1/9000 && printf 'GET /health/ready HTTP/1.0\\r\\n\\r\\n' >&3 && grep -q UP <&3"]
+      interval: 5s
+      timeout: 3s
+      retries: 150

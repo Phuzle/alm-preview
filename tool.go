@@ -26,6 +26,16 @@ type toolArgs struct {
 	Volumes  bool     `json:"volumes"`
 	Token    string   `json:"token"`
 	Memory   *bool    `json:"memory"`
+
+	Share     []string          `json:"share"`     // SERVICE=PROJECT/SLUG[.SERVICE]
+	Unshare   []string          `json:"unshare"`   // services to run again
+	Upstreams map[string]string `json:"upstreams"` // wire: upstream → TARGET[.SERVICE], "" resets
+	To        string            `json:"to"`
+	Path      string            `json:"path"`
+	Header    string            `json:"header"`
+	Cookie    string            `json:"cookie"`
+	Current   bool              `json:"current"`
+	Rules     []string          `json:"rules"`
 }
 
 // tool answers `alm-preview __tool TOOL` with JSON arguments on stdin.
@@ -107,8 +117,38 @@ func runTool(name string, a toolArgs) (string, error) {
 		if a.Dir == "" {
 			return "", errors.New("dir is required: the checkout to start")
 		}
-		res, err := e.Up(ctx, a.Dir, preview.UpOptions{Name: a.Name, NoBuild: a.NoBuild, Profiles: a.Profiles})
+		var shares []preview.ShareFlag
+		for _, v := range a.Share {
+			sf, err := preview.ParseShare(v)
+			if err != nil {
+				return "", err
+			}
+			shares = append(shares, sf)
+		}
+		res, err := e.Up(ctx, a.Dir, preview.UpOptions{Name: a.Name, NoBuild: a.NoBuild, Profiles: a.Profiles, Share: shares, Unshare: a.Unshare})
 		return asJSON(res, err)
+	case "share_ls":
+		return asJSON(e.ShareList(ctx, a.Project))
+	case "routes":
+		return asJSON(e.RouteList(ctx, a.Project))
+	case "route":
+		if err := needID(); err != nil {
+			return "", err
+		}
+		return asJSON(e.Route(ctx, preview.RouteOptions{On: a.ID, Service: a.Service, Current: a.Current, Path: a.Path, Header: a.Header, Cookie: a.Cookie, To: a.To}))
+	case "unroute":
+		if len(a.Rules) == 0 {
+			return "", errors.New("rules is required: rule IDs from the routes tool, or a preview ID for every rule on or to it")
+		}
+		return asJSON(e.RouteRemove(ctx, a.Project, a.Rules))
+	case "wire":
+		if err := needID(); err != nil {
+			return "", err
+		}
+		if a.Service == "" {
+			return "", errors.New("service is required: the service whose upstreams change")
+		}
+		return asJSON(e.Wire(ctx, a.ID, a.Service, a.Upstreams))
 	case "stop":
 		if err := needID(); err != nil {
 			return "", err

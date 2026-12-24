@@ -19,15 +19,19 @@ import (
 	"github.com/phuzle/alm-preview/internal/gitx"
 	"github.com/phuzle/alm-preview/internal/manifest"
 	"github.com/phuzle/alm-preview/internal/naming"
+	"github.com/phuzle/alm-preview/internal/override"
 	"github.com/phuzle/alm-preview/internal/state"
 	"github.com/phuzle/alm-preview/internal/tmpl"
 )
 
 // UpOptions are `pv up`'s flags.
 type UpOptions struct {
-	Name     string   // slug; default from the folder
-	NoBuild  bool     // don't build images
-	Profiles []string // extra compose profiles
+	Name     string      // slug; default from the folder
+	NoBuild  bool        // don't build images
+	Profiles []string    // extra compose profiles
+	Share    []ShareFlag // services to take from another preview
+	Unshare  []string    // services to run again instead of a shared one
+	Only     []string    // recreate only these compose services (pv wire)
 }
 
 // Plan is everything `pv up` works out before starting anything.
@@ -35,9 +39,14 @@ type Plan struct {
 	Manifest *manifest.Manifest
 	Slug     string
 	ID       string
-	Compose  string            // compose project
-	Hosts    map[string]string // service → hostname
-	Env      map[string]string // what preview sets on top of the user's env
+	Compose  string                  // compose project
+	Hosts    map[string]string       // service → hostname (a shared one's is the provider's)
+	Env      map[string]string       // what preview sets on top of the user's env
+	Shares   map[string]*state.Share // services another preview provides
+	Wires    map[string]map[string]string
+	Join     map[string]string // compose service → alias on the shared network
+	// Consumers are compose services that call shared services themselves.
+	Consumers []string
 }
 
 // MakePlan works out names, hostnames and env for dir (steps 1–2 of `pv up`).
@@ -52,14 +61,87 @@ func (e *Env) MakePlan(dir string, o UpOptions) (*Plan, error) {
 	} else if err := naming.CheckSlug(slug); err != nil {
 		return nil, err
 	}
-	p := &Plan{Manifest: m, Slug: slug, ID: naming.ID(m.Name, slug), Compose: naming.ComposeProject(m.Name, slug), Hosts: map[string]string{}}
+	if slug == naming.ReservedSlug {
+		return nil, fmt.Errorf("the name %q is reserved for the project's proxy group: give another with --name", slug)
+	}
+	st, err := e.store().Load()
+	if err != nil {
+		return nil, err
+	}
+	id := naming.ID(m.Name, slug)
+	p := &Plan{Manifest: m, Slug: slug, ID: id, Compose: naming.ComposeProject(m.Name, slug), Hosts: map[string]string{}, Join: map[string]string{}}
+	for _, f := range o.Share {
+		if s := m.Services[f.Service]; s == nil {
+			return nil, fmt.Errorf("--share %s: the manifest has no service %s (shared services must be listed under services:)", f.Service, f.Service)
+		}
+	}
+	if p.Shares, err = planShares(st, m, id, o.Share, o.Unshare); err != nil {
+		return nil, err
+	}
 	for _, name := range m.ServiceNames() {
+		if sh, ok := p.Shares[name]; ok {
+			p.Hosts[name] = sh.Host // {{url.SERVICE}} names the shared one
+			continue
+		}
 		p.Hosts[name] = naming.Host(m.Name, slug, name, m.Services[name].Public)
 	}
 	vars := tmpl.New(m.Name, slug, p.Hosts)
 	env, err := vars.ExpandAll(m.Env)
 	if err != nil {
 		return nil, err
+	}
+	for _, name := range sortedKeys(p.Shares) {
+		sh := p.Shares[name]
+		ce, err := sharedVars(vars, sh).ExpandAll(m.Services[name].ConsumeEnv)
+		if err != nil {
+			return nil, fmt.Errorf("services.%s.consume_env: %w", name, err)
+		}
+		for k, v := range ce {
+			env[k] = v
+		}
+		if sh.Stub == override.Inert {
+			// Nothing answers under the service's own name: every other
+			// service reaches the shared one directly.
+			for _, other := range m.ServiceNames() {
+				if _, shared := p.Shares[other]; !shared {
+					p.Consumers = appendNew(p.Consumers, m.Services[other].Container(other))
+				}
+			}
+		}
+	}
+	// Shareable services join the shared network, and so do services a wire
+	// pointed at; wired upstreams get the other preview's address.
+	old := st.Previews[id]
+	for _, name := range m.ServiceNames() {
+		if _, shared := p.Shares[name]; !shared && m.Services[name].Shareable {
+			p.Join[m.Services[name].Container(name)] = naming.Alias(m.Name, slug, name)
+		}
+	}
+	if old != nil {
+		for svc, alias := range old.Joined {
+			if _, ok := p.Join[svc]; !ok {
+				p.Join[svc] = alias
+			}
+		}
+		p.Wires = old.Wires
+	}
+	for _, svc := range sortedKeys(p.Wires) {
+		ms := m.Services[svc]
+		if ms == nil {
+			continue
+		}
+		for _, up := range sortedKeys(p.Wires[svc]) {
+			v := ms.Upstreams[up]
+			if v == "" {
+				continue
+			}
+			addr, err := wireAddress(st, p.Wires[svc][up])
+			if err != nil {
+				return nil, fmt.Errorf("wire %s %s: %w", svc, up, err)
+			}
+			env[v] = addr
+			p.Consumers = appendNew(p.Consumers, ms.Container(svc))
+		}
 	}
 	env[m.Isolate.Project] = p.Compose
 	if m.Isolate.ImageTag != "" {
@@ -72,6 +154,15 @@ func (e *Env) MakePlan(dir string, o UpOptions) (*Plan, error) {
 	}
 	p.Env = env
 	return p, nil
+}
+
+func appendNew(xs []string, x string) []string {
+	for _, y := range xs {
+		if y == x {
+			return xs
+		}
+	}
+	return append(xs, x)
 }
 
 // environ is the user's environment with the plan's values on top.
@@ -125,13 +216,21 @@ func (e *Env) Up(ctx context.Context, dir string, o UpOptions) (*UpResult, error
 	if err != nil {
 		return nil, err
 	}
-	if old, ok := st.Previews[plan.ID]; ok && old.Dir != m.Root {
+	old := st.Previews[plan.ID]
+	if old != nil && old.Dir != m.Root {
 		return nil, fmt.Errorf("%s already runs from %s; give this one another name with --name", plan.ID, old.Dir)
 	}
+	group := naming.Group(m.Name, plan.Slug)
 	for _, name := range m.ServiceNames() {
-		if err := claimHost(routes, st, plan.Hosts[name], plan.ID); err != nil {
+		if _, shared := plan.Shares[name]; shared {
+			continue
+		}
+		if err := claimHost(routes, st, plan.Hosts[name], plan.ID, group); err != nil {
 			return nil, err
 		}
+	}
+	if len(o.Only) > 0 && (old == nil || old.Status == "down") {
+		return nil, fmt.Errorf("%s isn't up: start it with `alm pv up` first", plan.ID)
 	}
 
 	// Step 3: copy env_file from the main checkout.
@@ -140,6 +239,21 @@ func (e *Env) Up(ctx context.Context, dir string, o UpOptions) (*UpResult, error
 			return nil, err
 		} else if w != "" {
 			e.printf("%s\n", w)
+		}
+	}
+	if len(plan.Join) > 0 || len(plan.Shares) > 0 || len(plan.Consumers) > 0 {
+		if err := e.ensureNetwork(ctx); err != nil {
+			return nil, err
+		}
+	}
+
+	// Shares dropped by --unshare, or moved to another provider, detach.
+	dropped := map[string]*state.Share{}
+	if old != nil {
+		for svc, sh := range old.Shares {
+			if now, ok := plan.Shares[svc]; !ok || now.Provider != sh.Provider || now.ProviderService != sh.ProviderService {
+				dropped[svc] = sh
+			}
 		}
 	}
 
@@ -157,65 +271,77 @@ func (e *Env) Up(ctx context.Context, dir string, o UpOptions) (*UpResult, error
 		p.ComposeProject, p.ImageTag = plan.Compose, naming.ImageTag(plan.Slug)
 		p.ComposeFiles, p.Command = m.Start.Compose, m.Start.Command != ""
 		p.Branch, p.Commit = gitx.Branch(m.Root), gitx.Commit(m.Root)
+		oldSvcs := p.Services
 		p.Services = map[string]state.Service{}
 		for _, name := range m.ServiceNames() {
 			s := m.Services[name]
-			p.Services[name] = state.Service{ComposeService: s.Container(name), ContainerPort: s.ContainerPort, Host: plan.Hosts[name], Public: s.Public}
+			ns := state.Service{ComposeService: s.Container(name), ContainerPort: s.ContainerPort, Host: plan.Hosts[name], Public: s.Public, Shareable: s.Shareable}
+			if len(o.Only) > 0 {
+				ns.Container = oldSvcs[name].Container
+			}
+			p.Services[name] = ns
 		}
-		p.Status, p.Error, p.Updated = "starting", "", now
+		p.Shares = plan.Shares
+		if len(p.Shares) == 0 {
+			p.Shares = nil
+		}
+		p.Joined = plan.Join
+		if len(p.Joined) == 0 {
+			p.Joined = nil
+		}
+		if len(o.Only) == 0 {
+			p.Status, p.Error = "starting", ""
+		}
+		p.Updated = now
 		return nil
 	})
 	if err != nil {
 		return nil, err
 	}
 
-	fail := func(err error, made []string) (*UpResult, error) {
-		for _, h := range made {
-			_ = alm.Unlink(ctx, h)
-		}
+	fail := func(err error) (*UpResult, error) {
 		_ = e.store().Update(func(st *state.State) error {
 			if p := st.Previews[plan.ID]; p != nil {
 				p.Status, p.Error, p.Updated = "failed", err.Error(), time.Now().UTC().Truncate(time.Second)
-				p.Links = slices.DeleteFunc(p.Links, func(h string) bool { return slices.Contains(made, h) })
 			}
 			return nil
 		})
 		return nil, fmt.Errorf("%w\n(containers are left for `alm pv logs %s`; `alm pv down %s` removes them)", err, plan.ID, plan.ID)
 	}
 
-	// Step 4: start.
-	if err := e.start(ctx, plan, o); err != nil {
-		return fail(err, nil)
+	if len(dropped) > 0 {
+		if old != nil {
+			res.Warnings = append(res.Warnings, e.detach(ctx, old, dropped)...)
+		}
 	}
 
-	// Step 5: find containers and link them.
+	// Step 4: start.
+	if err := e.start(ctx, plan, o); err != nil {
+		return fail(err)
+	}
+
+	// Step 5: find containers, check them, then link them all in one step.
 	cs, err := dock.Containers(ctx, plan.Compose)
 	if err != nil {
-		return fail(err, nil)
+		return fail(err)
 	}
 	if len(cs) == 0 {
-		return fail(fmt.Errorf("no containers have the compose project %s; does start.command pass $%s to docker compose?", plan.Compose, m.Isolate.Project), nil)
+		return fail(fmt.Errorf("no containers have the compose project %s; does start.command pass $%s to docker compose?", plan.Compose, m.Isolate.Project))
 	}
 	by := dock.ByService(cs)
-	st, _ = e.store().Load()
-	var made []string
 	containers := map[string]string{}
 	for _, name := range m.ServiceNames() {
 		s := m.Services[name]
+		if sh, shared := plan.Shares[name]; shared {
+			res.URLs[name] = naming.URL(sh.Host)
+			continue
+		}
 		c, ok := by[s.Container(name)]
 		if !ok {
-			return fail(fmt.Errorf("service %s: compose started no %q container (is it behind a profile?)", name, s.Container(name)), made)
+			return fail(fmt.Errorf("service %s: compose started no %q container (is it behind a profile?)", name, s.Container(name)))
 		}
 		containers[name] = c.Name
-		host := plan.Hosts[name]
-		_, existed := routes[host]
-		if err := alm.LinkContainer(ctx, host, c.Name, s.ContainerPort); err != nil {
-			return fail(err, made)
-		}
-		if !existed {
-			made = append(made, host)
-		}
-		res.URLs[name] = naming.URL(host)
+		res.URLs[name] = naming.URL(plan.Hosts[name])
 		if dock.HostPort(ctx, c.Name, s.ContainerPort) == "" {
 			res.Warnings = append(res.Warnings, fmt.Sprintf("%s publishes no host port for %d: set port_env and use ${%s:-PORT}:%d in compose", c.Name, s.ContainerPort, orDefault(s.PortEnv, "VAR"), s.ContainerPort))
 		}
@@ -224,12 +350,12 @@ func (e *Env) Up(ctx context.Context, dir string, o UpOptions) (*UpResult, error
 	// Optional HTTP checks.
 	for _, name := range m.ServiceNames() {
 		s := m.Services[name]
-		if s.HTTPCheck == "" {
+		if _, shared := plan.Shares[name]; shared || s.HTTPCheck == "" {
 			continue
 		}
 		e.printf("waiting for %s%s…\n", name, s.HTTPCheck)
 		if err := httpCheck(ctx, containers[name], s.ContainerPort, s.HTTPCheck, time.Duration(m.Start.ReadyTimeout)*time.Second); err != nil {
-			return fail(fmt.Errorf("service %s: %w", name, err), made)
+			return fail(fmt.Errorf("service %s: %w", name, err))
 		}
 	}
 
@@ -245,17 +371,44 @@ func (e *Env) Up(ctx context.Context, dir string, o UpOptions) (*UpResult, error
 			s.Container = c
 			p.Services[name] = s
 		}
-		for _, h := range made {
-			p.AddLink(h)
-		}
 		p.Volumes = union(p.Volumes, vols)
 		p.Images = union(p.Images, imgs)
-		p.Status, p.Error, p.Updated = "up", "", time.Now().UTC().Truncate(time.Second)
-		res.Current = st.Proj(m.Name).Current == plan.ID
 		return nil
 	})
 	if err != nil {
 		return nil, err
+	}
+	if err := e.applyPreview(ctx, plan.ID); err != nil {
+		return fail(err)
+	}
+	err = e.store().Update(func(st *state.State) error {
+		p := st.Previews[plan.ID]
+		if p == nil {
+			return errors.New("the preview vanished from state while starting")
+		}
+		p.Status, p.Error, p.Updated = "up", "", time.Now().UTC().Truncate(time.Second)
+		res.Current = st.Projects[m.Name] != nil && st.Projects[m.Name].Current == plan.ID
+		return nil
+	})
+	if err != nil {
+		return nil, err
+	}
+	// The project's group points at containers by name; re-applying it brings
+	// back rules on this preview's hostnames.
+	if pr := st.Projects[m.Name]; pr != nil && (pr.Current != "" || len(pr.Rules) > 0) {
+		warn, err := e.applyProject(ctx, m.Name)
+		res.Warnings = append(res.Warnings, warn...)
+		if err != nil {
+			res.Warnings = append(res.Warnings, "project group: "+err.Error())
+		}
+	}
+	// As a consumer: register with each provider. As a provider: every
+	// consumer still attached registers again, since a recreated provider
+	// may have lost them.
+	res.Warnings = append(res.Warnings, e.attach(ctx, plan.ID, nil)...)
+	res.Warnings = append(res.Warnings, e.reattach(ctx, plan.ID)...)
+	if len(dropped) > 0 {
+		e.dropNetwork(ctx)
 	}
 	return res, nil
 }
@@ -285,8 +438,12 @@ func (e *Env) start(ctx context.Context, plan *Plan, o UpOptions) error {
 	for _, pr := range append(slices.Clone(m.Start.Profiles), o.Profiles...) {
 		base = append(base, "--profile", pr)
 	}
-	if m.Start.Labels == nil || *m.Start.Labels {
-		ov, err := e.writeOverride(ctx, plan, base, env)
+	spec, err := plan.overrideSpec()
+	if err != nil {
+		return err
+	}
+	if spec.Label != "" || spec.NeedsNetwork() || len(spec.Replace) > 0 || len(spec.PublicNames) > 0 {
+		ov, err := e.writeOverride(ctx, plan, base, env, spec)
 		if err != nil {
 			return err
 		}
@@ -301,27 +458,64 @@ func (e *Env) start(ctx context.Context, plan *Plan, o UpOptions) error {
 	if m.Start.Ready == "wait" {
 		args = append(args, "--wait", "--wait-timeout", fmt.Sprint(m.Start.ReadyTimeout))
 	}
+	if len(o.Only) > 0 {
+		args = append(append(args, "--no-deps", "--force-recreate"), o.Only...)
+	}
 	e.printf("docker compose -p %s up (%s)\n", plan.Compose, plan.ID)
 	return dock.Compose(ctx, m.Root, env, e.out(), e.out(), args...)
 }
 
-// writeOverride writes a compose file that labels every service with the
-// preview's ID, so containers say which preview they belong to.
-func (e *Env) writeOverride(ctx context.Context, plan *Plan, base, env []string) (string, error) {
-	out, err := dock.ComposeOutput(ctx, plan.Manifest.Root, env, append(slices.Clone(base), "config", "--services")...)
+// overrideSpec is what the generated compose file must do for plan.
+func (plan *Plan) overrideSpec() (override.Spec, error) {
+	m := plan.Manifest
+	spec := override.Spec{PreviewID: plan.ID, Network: naming.SharedNetwork, Join: plan.Join, Consumers: plan.Consumers, CAEnv: m.CAEnv}
+	if m.Start.Labels == nil || *m.Start.Labels {
+		spec.Label = dock.PreviewLabel
+	}
+	spec.Replace = map[string]override.Replacement{}
+	for _, name := range sortedKeys(plan.Shares) {
+		sh, s := plan.Shares[name], m.Services[name]
+		spec.Replace[s.Container(name)] = override.Replacement{Stub: sh.Stub, Listen: s.ContainerPort, Alias: sh.Alias, Port: sh.Port}
+		for _, skip := range s.SkipWith {
+			spec.Inert = appendNew(spec.Inert, skip)
+		}
+		spec.SharedHosts = appendNew(spec.SharedHosts, sh.Host)
+	}
+	if len(plan.Shares) > 0 {
+		for _, name := range m.ServiceNames() {
+			if _, shared := plan.Shares[name]; !shared && m.Services[name].PublicNames {
+				spec.PublicNames = append(spec.PublicNames, m.Services[name].Container(name))
+			}
+		}
+		if len(spec.PublicNames) > 0 {
+			if spec.CAFile = almCA(); spec.CAFile == "" {
+				return spec, errNoCA
+			}
+		}
+	}
+	return spec, nil
+}
+
+// writeOverride writes the compose file preview adds with -f: labels, the
+// shared network and stubs for shared services (package override).
+func (e *Env) writeOverride(ctx context.Context, plan *Plan, base, env []string, spec override.Spec) (string, error) {
+	out, err := dock.ComposeOutput(ctx, plan.Manifest.Root, env, append(slices.Clone(base), "config", "--format", "json")...)
 	if err != nil {
 		return "", err
 	}
-	var b strings.Builder
-	b.WriteString("# Written by alm-preview: labels this preview's containers.\nservices:\n")
-	for _, svc := range strings.Fields(out) {
-		fmt.Fprintf(&b, "  %s:\n    labels:\n      %s: %q\n", svc, dock.PreviewLabel, plan.ID)
+	cfg, err := override.ParseConfig([]byte(out))
+	if err != nil {
+		return "", err
+	}
+	text, err := override.Generate(cfg, spec)
+	if err != nil {
+		return "", err
 	}
 	p := overridePath(e.Home, plan.Compose)
 	if err := os.MkdirAll(filepath.Dir(p), 0o755); err != nil {
 		return "", err
 	}
-	return p, os.WriteFile(p, []byte(b.String()), 0o644)
+	return p, os.WriteFile(p, []byte(text), 0o644)
 }
 
 // copyEnvFile copies f (relative to root, inside checkout) from the same

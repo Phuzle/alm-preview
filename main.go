@@ -19,6 +19,7 @@ import (
 	"golang.org/x/term"
 
 	"github.com/phuzle/alm-preview/internal/preview"
+	"github.com/phuzle/alm-preview/internal/state"
 )
 
 var version = "dev"
@@ -27,6 +28,8 @@ const usage = `usage: alm preview COMMAND (or alm pv COMMAND)
 
   init [DIR] [--local] [--name N] [--compose F]   draft a manifest from the compose files
   up [DIR] [--name S] [--no-build] [--profile P]  start this checkout's preview
+     [--share SERVICE=PROJECT/SLUG[.SERVICE]]     use another preview's service instead of its own
+     [--unshare SERVICE]                          run its own copy again
   ls [--project P] [--json]                       previews: folder, branch, state, URLs, memory
   status [ID] [--json]                            services, health, links, ports
   use ID                                          point PROJECT.localhost at ID
@@ -37,6 +40,13 @@ const usage = `usage: alm preview COMMAND (or alm pv COMMAND)
   gc [--yes]                                      previews whose folder or branch is gone
   doctor [DIR] [--json]                           Docker, alm proxy, CA, manifest checks
   trust [DIR]                                     review and approve this checkout's manifest
+
+  share ls [--project P] [--json]                 shareable services and who uses them
+  wire ID SERVICE --UPSTREAM TARGET[.SERVICE]     recreate SERVICE with an upstream from another
+                                                  preview (UPSTREAM=TARGET also works; - resets)
+  route ID --to TARGET[.SERVICE] [--path P] [--header 'N: V'] [--cookie N=V]
+        [--service S | --current]                 a live rule in alm's proxy, no restart
+  route ls [PROJECT] [--json] | route rm RULE|ID…
 
 ID is PROJECT/SLUG, or just SLUG when it's unique. Left out, it's the preview
 of the current folder.`
@@ -68,6 +78,10 @@ func main() {
 		os.Exit(1)
 	}
 }
+
+// listFlags take comma-separated lists; other values are kept whole (a
+// header value may hold a comma).
+var listFlags = map[string]bool{"profile": true, "compose": true, "share": true, "unshare": true}
 
 // flags is a small parser that lets flags go anywhere.
 type flags struct {
@@ -107,6 +121,10 @@ func parse(args []string, boolNames, strNames string) (*flags, error) {
 				}
 				i++
 				val = args[i]
+			}
+			if !listFlags[name] {
+				f.strs[name] = append(f.strs[name], val)
+				continue
 			}
 			for _, v := range strings.Split(val, ",") {
 				if v != "" {
@@ -210,14 +228,22 @@ func cli(args []string) error {
 		return nil
 
 	case "up":
-		f, err := parse(rest, "no-build", "name profile")
+		f, err := parse(rest, "no-build", "name profile share unshare")
 		if err != nil {
 			return err
 		}
 		if err := f.maxArgs(1); err != nil {
 			return err
 		}
-		res, err := e.Up(ctx, orDot(f.arg(0)), preview.UpOptions{Name: f.str("name"), NoBuild: f.bools["no-build"], Profiles: f.strs["profile"]})
+		var shares []preview.ShareFlag
+		for _, v := range f.strs["share"] {
+			sf, err := preview.ParseShare(v)
+			if err != nil {
+				return err
+			}
+			shares = append(shares, sf)
+		}
+		res, err := e.Up(ctx, orDot(f.arg(0)), preview.UpOptions{Name: f.str("name"), NoBuild: f.bools["no-build"], Profiles: f.strs["profile"], Share: shares, Unshare: f.strs["unshare"]})
 		if err != nil {
 			return err
 		}
@@ -361,6 +387,45 @@ func cli(args []string) error {
 		}
 		return nil
 
+	case "share":
+		if len(rest) == 0 || rest[0] != "ls" {
+			return errors.New("usage: alm pv share ls [--project P] [--json] (sharing itself is `alm pv up --share SERVICE=PROJECT/SLUG`)")
+		}
+		f, err := parse(rest[1:], "json", "project")
+		if err != nil {
+			return err
+		}
+		rows, err := e.ShareList(ctx, f.str("project"))
+		if err != nil {
+			return err
+		}
+		if f.bools["json"] {
+			return printJSON(rows)
+		}
+		printShares(rows)
+		return nil
+
+	case "wire":
+		id, svc, to, err := parseWire(rest)
+		if err != nil {
+			return err
+		}
+		res, err := e.Wire(ctx, id, svc, to)
+		if err != nil {
+			return err
+		}
+		fmt.Printf("%s %s recreated\n", res.ID, res.Service)
+		for _, k := range sortedKeys(res.Env) {
+			fmt.Printf("  %s=%s\n", k, res.Env[k])
+		}
+		for _, w := range res.Warnings {
+			fmt.Println("  warning:", w)
+		}
+		return nil
+
+	case "route":
+		return routeCmd(ctx, e, rest)
+
 	case "trust":
 		f, err := parse(rest, "", "")
 		if err != nil {
@@ -455,6 +520,25 @@ func printStatus(s *preview.Status) {
 	if len(s.Volumes) > 0 {
 		fmt.Printf("volumes: %s\n", strings.Join(s.Volumes, ", "))
 	}
+	for _, c := range s.Consumers {
+		fmt.Printf("used by: %s (%s)\n", c.Consumer, c.Service)
+	}
+	for _, svc := range sortedKeys(s.Wires) {
+		for _, up := range sortedKeys(s.Wires[svc]) {
+			fmt.Printf("wired: %s %s → %s\n", svc, up, s.Wires[svc][up])
+		}
+	}
+	for _, r := range s.Rules {
+		fmt.Printf("rule %s: %s\n", r.ID, describeRule(r))
+	}
+	for _, g := range s.Groups {
+		for _, m := range g.Missing {
+			fmt.Printf("missing in alm group %s: %s (`alm pv up` or `alm pv use` puts it back)\n", g.Group, m)
+		}
+		for _, m := range g.Extra {
+			fmt.Printf("unexpected in alm group %s: %s\n", g.Group, m)
+		}
+	}
 }
 
 func dash(s string) string {
@@ -462,4 +546,153 @@ func dash(s string) string {
 		return "-"
 	}
 	return s
+}
+
+// parseWire reads ID SERVICE then --UPSTREAM TARGET, --UPSTREAM=TARGET or
+// UPSTREAM=TARGET.
+func parseWire(args []string) (id, svc string, to map[string]string, err error) {
+	to = map[string]string{}
+	var pos []string
+	for i := 0; i < len(args); i++ {
+		a := args[i]
+		switch {
+		case strings.HasPrefix(a, "--"):
+			name, val, ok := strings.Cut(strings.TrimPrefix(a, "--"), "=")
+			if !ok {
+				if i+1 >= len(args) {
+					return "", "", nil, fmt.Errorf("%s needs a target (PROJECT/SLUG, or - for its own)", a)
+				}
+				i++
+				val = args[i]
+			}
+			to[name] = val
+		case len(pos) >= 2 && strings.Contains(a, "="):
+			name, val, _ := strings.Cut(a, "=")
+			to[name] = val
+		default:
+			pos = append(pos, a)
+		}
+	}
+	if len(pos) != 2 {
+		return "", "", nil, errors.New("usage: alm pv wire ID SERVICE --UPSTREAM PROJECT/SLUG[.SERVICE]  (e.g. wire shop/checkout web --api shop/payments)")
+	}
+	return pos[0], pos[1], to, nil
+}
+
+func routeCmd(ctx context.Context, e *preview.Env, rest []string) error {
+	if len(rest) > 0 && (rest[0] == "ls" || rest[0] == "list") {
+		f, err := parse(rest[1:], "json", "")
+		if err != nil {
+			return err
+		}
+		rows, err := e.RouteList(ctx, f.arg(0))
+		if err != nil {
+			return err
+		}
+		if f.bools["json"] {
+			return printJSON(rows)
+		}
+		printRules(rows)
+		return nil
+	}
+	if len(rest) > 0 && (rest[0] == "rm" || rest[0] == "remove") {
+		f, err := parse(rest[1:], "", "project")
+		if err != nil {
+			return err
+		}
+		if len(f.pos) == 0 {
+			return errors.New("usage: alm pv route rm RULE|ID… (rule IDs from `alm pv route ls`; a preview ID removes every rule on or to it)")
+		}
+		removed, err := e.RouteRemove(ctx, f.str("project"), f.pos)
+		for _, r := range removed {
+			fmt.Printf("removed %s %s\n", r.ID, describeRule(r))
+		}
+		return err
+	}
+	f, err := parse(rest, "current", "to path header cookie service")
+	if err != nil {
+		return err
+	}
+	if err := f.maxArgs(1); err != nil {
+		return err
+	}
+	res, err := e.Route(ctx, preview.RouteOptions{On: f.arg(0), Service: f.str("service"), Current: f.bools["current"],
+		Path: f.str("path"), Header: f.str("header"), Cookie: f.str("cookie"), To: f.str("to")})
+	if err != nil {
+		return err
+	}
+	verb := "added"
+	if res.Replaced {
+		verb = "replaced"
+	}
+	fmt.Printf("%s %s %s\n", verb, res.Rule.ID, describeRule(res.Rule))
+	for _, w := range res.Warnings {
+		fmt.Println("  warning:", w)
+	}
+	return nil
+}
+
+func describeRule(r state.Rule) string {
+	var cond []string
+	if r.Path != "" {
+		cond = append(cond, r.Path+"*")
+	}
+	if r.Header != nil {
+		cond = append(cond, fmt.Sprintf("header %s: %s", r.Header.Name, r.Header.Value))
+	}
+	if r.Cookie != nil {
+		cond = append(cond, fmt.Sprintf("cookie %s=%s", r.Cookie.Name, r.Cookie.Value))
+	}
+	return fmt.Sprintf("https://%s %s → %s.%s", r.Host, strings.Join(cond, " + "), r.Target, r.TargetService)
+}
+
+func printRules(rows []preview.RuleRow) {
+	if len(rows) == 0 {
+		fmt.Println("no route rules: `alm pv route ID --to OTHER --header 'X-Preview: b'` adds one")
+		return
+	}
+	w := tabwriter.NewWriter(os.Stdout, 0, 0, 2, ' ', 0)
+	fmt.Fprintln(w, "ID\tPROJECT\tRULE\tLIVE")
+	for _, r := range rows {
+		live := "yes"
+		if !r.Live {
+			live = "no"
+			if r.Waiting != "" {
+				live += " (" + r.Waiting + ")"
+			}
+		}
+		fmt.Fprintf(w, "%s\t%s\t%s\t%s\n", r.ID, r.Project, describeRule(r.Rule), live)
+	}
+	w.Flush()
+}
+
+func printShares(rows []preview.ShareRow) {
+	if len(rows) == 0 {
+		fmt.Println("no shareable services: mark one `shareable: true` in a manifest and `alm pv up` it")
+		return
+	}
+	for _, r := range rows {
+		fmt.Printf("%s %s  %s  (%s)\n  network alias %s\n", r.Provider, r.Service, r.URL, r.State, dash(r.Alias))
+		if len(r.Consumers) == 0 {
+			fmt.Println("  no consumers")
+		}
+		for _, c := range r.Consumers {
+			hook := "attached"
+			if c.HookError != "" {
+				hook = "on_attach failed: " + c.HookError
+			} else if c.Attached.IsZero() {
+				hook = "not attached yet"
+			}
+			fmt.Printf("  ← %s (%s, %s stub) %s\n", c.Consumer, c.Service, c.Stub, hook)
+		}
+	}
+}
+
+func sortedKeys[V any](m map[string]V) []string {
+	out := make([]string, 0, len(m))
+	for k := range m {
+		out = append(out, k)
+	}
+	sort.Strings(out)
+	return out
 }

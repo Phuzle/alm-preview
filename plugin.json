@@ -1,80 +1,361 @@
 {
   "api": 1,
   "name": "preview",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "summary": "One copy of a project's stack per worktree, with .localhost addresses",
   "homepage": "https://github.com/phuzle/alm-preview",
-  "alm": "0.10.0",
-  "os": ["darwin", "linux"],
+  "alm": "0.11.0",
+  "os": [
+    "darwin",
+    "linux"
+  ],
   "commands": [
-    { "name": "preview", "aliases": ["pv"], "summary": "Run a preview stack per worktree", "complete": true }
+    {
+      "name": "preview",
+      "aliases": [
+        "pv"
+      ],
+      "summary": "Run a preview stack per worktree",
+      "complete": true
+    }
   ],
   "tools": [
     {
-      "name": "ls", "title": "List previews", "access": "read",
+      "name": "ls",
+      "title": "List previews",
+      "access": "read",
       "description": "List previews: ID, folder, branch, commit, state, URLs and memory. IDs are PROJECT/SLUG.",
-      "inputSchema": { "type": "object", "properties": {
-        "project": { "type": "string", "description": "Only this project" },
-        "memory": { "type": "boolean", "description": "Include memory use (slower); default true" } } }
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "project": {
+            "type": "string",
+            "description": "Only this project"
+          },
+          "memory": {
+            "type": "boolean",
+            "description": "Include memory use (slower); default true"
+          }
+        }
+      }
     },
     {
-      "name": "status", "title": "Preview status", "access": "read",
+      "name": "status",
+      "title": "Preview status",
+      "access": "read",
       "description": "A preview's services with container state, health, host port, link status and URL.",
-      "inputSchema": { "type": "object", "required": ["id"], "properties": {
-        "id": { "type": "string", "description": "PROJECT/SLUG, or a unique SLUG" } } }
+      "inputSchema": {
+        "type": "object",
+        "required": [
+          "id"
+        ],
+        "properties": {
+          "id": {
+            "type": "string",
+            "description": "PROJECT/SLUG, or a unique SLUG"
+          }
+        }
+      }
     },
     {
-      "name": "logs", "title": "Preview logs", "access": "read",
+      "name": "logs",
+      "title": "Preview logs",
+      "access": "read",
       "description": "The last lines of a preview's logs, for all services or one.",
-      "inputSchema": { "type": "object", "required": ["id"], "properties": {
-        "id": { "type": "string" },
-        "service": { "type": "string", "description": "A service of the manifest, or a compose service" },
-        "tail": { "type": "integer", "description": "Lines per container, default 200, at most 2000" } } }
+      "inputSchema": {
+        "type": "object",
+        "required": [
+          "id"
+        ],
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "service": {
+            "type": "string",
+            "description": "A service of the manifest, or a compose service"
+          },
+          "tail": {
+            "type": "integer",
+            "description": "Lines per container, default 200, at most 2000"
+          }
+        }
+      }
     },
     {
-      "name": "doctor", "title": "Check preview setup", "access": "read",
+      "name": "doctor",
+      "title": "Check preview setup",
+      "access": "read",
       "description": "Check Docker, docker compose, alm's proxy and CA, and the manifest of a checkout.",
-      "inputSchema": { "type": "object", "properties": {
-        "dir": { "type": "string", "description": "A checkout; default the current folder" } } }
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "dir": {
+            "type": "string",
+            "description": "A checkout; default the current folder"
+          }
+        }
+      }
     },
     {
-      "name": "use", "title": "Switch current preview", "access": "write",
-      "description": "Point the project's fixed address (https://PROJECT.localhost) at this preview's public service. Changes a proxy link.",
-      "inputSchema": { "type": "object", "required": ["id"], "properties": {
-        "id": { "type": "string" } } }
+      "name": "use",
+      "title": "Switch current preview",
+      "access": "write",
+      "description": "Point the project's fixed address (https://PROJECT.localhost) at this preview's public service, in one change of the project's alm proxy group.",
+      "inputSchema": {
+        "type": "object",
+        "required": [
+          "id"
+        ],
+        "properties": {
+          "id": {
+            "type": "string"
+          }
+        }
+      }
     },
     {
-      "name": "up", "title": "Start a preview", "access": "run",
-      "description": "Start or update the preview of a checkout: runs the project's start (docker compose up), links its .localhost hostnames and returns the URLs. Refused if the manifest isn't trusted yet; the user approves it with `alm pv trust DIR` in a terminal.",
-      "inputSchema": { "type": "object", "required": ["dir"], "properties": {
-        "dir": { "type": "string", "description": "Absolute path of the checkout (worktree)" },
-        "name": { "type": "string", "description": "Slug; default from the folder name" },
-        "no_build": { "type": "boolean", "description": "Don't build images" },
-        "profiles": { "type": "array", "items": { "type": "string" }, "description": "Extra compose profiles" } } }
+      "name": "up",
+      "title": "Start a preview",
+      "access": "run",
+      "description": "Start or update the preview of a checkout: runs the project's start (docker compose up), links its .localhost hostnames and returns the URLs. share replaces some of its services with another preview's shared ones (the provider's on_attach hook runs). Refused if the manifest isn't trusted yet; the user approves it with `alm pv trust DIR` in a terminal.",
+      "inputSchema": {
+        "type": "object",
+        "required": [
+          "dir"
+        ],
+        "properties": {
+          "dir": {
+            "type": "string",
+            "description": "Absolute path of the checkout (worktree)"
+          },
+          "name": {
+            "type": "string",
+            "description": "Slug; default from the folder name"
+          },
+          "no_build": {
+            "type": "boolean",
+            "description": "Don't build images"
+          },
+          "profiles": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Extra compose profiles"
+          },
+          "share": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "SERVICE=PROJECT/SLUG[.SERVICE]: use that preview's shareable service instead of starting its own; remembered for later ups"
+          },
+          "unshare": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Services to run its own copy of again"
+          }
+        }
+      }
     },
     {
-      "name": "stop", "title": "Stop a preview", "access": "run",
+      "name": "stop",
+      "title": "Stop a preview",
+      "access": "run",
       "description": "Stop a preview's containers, keeping containers and data.",
-      "inputSchema": { "type": "object", "required": ["id"], "properties": { "id": { "type": "string" } } }
+      "inputSchema": {
+        "type": "object",
+        "required": [
+          "id"
+        ],
+        "properties": {
+          "id": {
+            "type": "string"
+          }
+        }
+      }
     },
     {
-      "name": "start", "title": "Start a stopped preview", "access": "run",
+      "name": "start",
+      "title": "Start a stopped preview",
+      "access": "run",
       "description": "Start a stopped preview's containers again. Refused if its manifest is no longer trusted.",
-      "inputSchema": { "type": "object", "required": ["id"], "properties": { "id": { "type": "string" } } }
+      "inputSchema": {
+        "type": "object",
+        "required": [
+          "id"
+        ],
+        "properties": {
+          "id": {
+            "type": "string"
+          }
+        }
+      }
     },
     {
-      "name": "down", "title": "Remove a preview", "access": "run",
+      "name": "down",
+      "title": "Remove a preview",
+      "access": "run",
       "description": "Remove a preview's containers and links. With volumes: true it also deletes its volumes and images, in two steps: the first call deletes nothing and returns the exact list and a token; show the list to the user, and only after they agree call again with that token.",
-      "inputSchema": { "type": "object", "required": ["id"], "properties": {
-        "id": { "type": "string" },
-        "volumes": { "type": "boolean", "description": "Also delete the preview's data (volumes and images)" },
-        "token": { "type": "string", "description": "The token from the first call, to delete exactly what it listed" } } }
+      "inputSchema": {
+        "type": "object",
+        "required": [
+          "id"
+        ],
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "volumes": {
+            "type": "boolean",
+            "description": "Also delete the preview's data (volumes and images)"
+          },
+          "token": {
+            "type": "string",
+            "description": "The token from the first call, to delete exactly what it listed"
+          }
+        }
+      }
     },
     {
-      "name": "gc", "title": "Clean up stale previews", "access": "run",
+      "name": "gc",
+      "title": "Clean up stale previews",
+      "access": "run",
       "description": "Remove previews whose folder or branch is gone, data included, in two steps: the first call deletes nothing and returns the list and a token; after the user agrees, call again with the token.",
-      "inputSchema": { "type": "object", "properties": {
-        "token": { "type": "string", "description": "The token from the first call" } } }
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "token": {
+            "type": "string",
+            "description": "The token from the first call"
+          }
+        }
+      }
+    },
+    {
+      "name": "share_ls",
+      "title": "List shared services",
+      "access": "read",
+      "description": "Every shareable service of a running preview, its URL and network alias, and the previews attached to it with their on_attach result.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "project": {
+            "type": "string",
+            "description": "Only providers of this project"
+          }
+        }
+      }
+    },
+    {
+      "name": "routes",
+      "title": "List route rules",
+      "access": "read",
+      "description": "Route rules (header, cookie or path) in alm's proxy made with the route tool, and whether each is live.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "project": {
+            "type": "string"
+          }
+        }
+      }
+    },
+    {
+      "name": "route",
+      "title": "Add a route rule",
+      "access": "write",
+      "description": "Send some requests on a preview's hostname (or the project's fixed address with current: true) to another preview's service, live through alm's proxy with no restart. Give at least one of path (a prefix), header ('NAME: VALUE') or cookie (NAME=VALUE). A rule matching the same way is replaced. WebSockets follow the rule too.",
+      "inputSchema": {
+        "type": "object",
+        "required": [
+          "id",
+          "to"
+        ],
+        "properties": {
+          "id": {
+            "type": "string",
+            "description": "The preview whose hostname gets the rule"
+          },
+          "service": {
+            "type": "string",
+            "description": "Its service; default the public one"
+          },
+          "current": {
+            "type": "boolean",
+            "description": "Apply to https://PROJECT.localhost instead"
+          },
+          "to": {
+            "type": "string",
+            "description": "PROJECT/SLUG[.SERVICE] that answers matching requests"
+          },
+          "path": {
+            "type": "string"
+          },
+          "header": {
+            "type": "string"
+          },
+          "cookie": {
+            "type": "string"
+          }
+        }
+      }
+    },
+    {
+      "name": "unroute",
+      "title": "Remove route rules",
+      "access": "write",
+      "description": "Remove route rules by rule ID, or every rule on or to a preview when given its ID.",
+      "inputSchema": {
+        "type": "object",
+        "required": [
+          "rules"
+        ],
+        "properties": {
+          "rules": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "project": {
+            "type": "string"
+          }
+        }
+      }
+    },
+    {
+      "name": "wire",
+      "title": "Wire a frontend to another backend",
+      "access": "run",
+      "description": "Point a service's upstreams (declared in the manifest as upstreams: {api: API_UPSTREAM}) at other previews' services over the shared Docker network, and recreate only that service. An empty target goes back to its own.",
+      "inputSchema": {
+        "type": "object",
+        "required": [
+          "id",
+          "service",
+          "upstreams"
+        ],
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "service": {
+            "type": "string",
+            "description": "The service to recreate, e.g. web"
+          },
+          "upstreams": {
+            "type": "object",
+            "additionalProperties": {
+              "type": "string"
+            },
+            "description": "upstream → PROJECT/SLUG[.SERVICE], e.g. {\"api\": \"shop/payments\"}"
+          }
+        }
+      }
     }
   ]
 }

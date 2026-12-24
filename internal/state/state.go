@@ -12,6 +12,7 @@ import (
 	"sort"
 	"time"
 
+	"github.com/phuzle/alm-preview/internal/alm"
 	"github.com/phuzle/alm-preview/internal/store"
 )
 
@@ -22,6 +23,7 @@ type Service struct {
 	Container      string `json:"container,omitempty"` // container name, once known
 	Host           string `json:"host"`
 	Public         bool   `json:"public,omitempty"`
+	Shareable      bool   `json:"shareable,omitempty"` // other previews may use it
 }
 
 // Preview is one preview.
@@ -43,21 +45,106 @@ type Preview struct {
 	Volumes        []string           `json:"volumes,omitempty"` // volumes it owns
 	Images         []string           `json:"images,omitempty"`  // images built with its tag
 	Status         string             `json:"status"`            // starting, up, failed, stopped
-	Error          string             `json:"error,omitempty"`
-	Created        time.Time          `json:"created"`
-	Updated        time.Time          `json:"updated"`
+
+	// M2.
+	Group  string            `json:"group,omitempty"`  // the alm proxy group of its links, once applied
+	Shares map[string]*Share `json:"shares,omitempty"` // its services replaced by another preview's, by service
+	// Wires are upstreams pointed at another preview: service → upstream →
+	// TARGET-ID.SERVICE.
+	Wires map[string]map[string]string `json:"wires,omitempty"`
+	// Joined are its compose services on the shared network, with the alias
+	// each has there (shareable services and wire targets).
+	Joined map[string]string `json:"joined,omitempty"`
+
+	Error   string    `json:"error,omitempty"`
+	Created time.Time `json:"created"`
+	Updated time.Time `json:"updated"`
+}
+
+// Share is a consumer's use of another preview's service: an attachment.
+type Share struct {
+	Provider        string    `json:"provider"`         // the providing preview's ID
+	ProviderService string    `json:"provider_service"` // its service
+	Alias           string    `json:"alias"`            // its name on the shared network
+	Port            int       `json:"port"`             // its container port
+	Host            string    `json:"host"`             // its public hostname
+	Stub            string    `json:"stub"`             // forwarder or inert
+	Attached        time.Time `json:"attached,omitempty"`
+	HookError       string    `json:"hook_error,omitempty"` // the last on_attach failure
+}
+
+// Rule is a route rule `pv route` made. It lives in the project's alm group.
+type Rule struct {
+	ID            string     `json:"id"`
+	Host          string     `json:"host"`             // the hostname it applies to
+	HostOf        string     `json:"host_of"`          // the preview owning Host, or "current"
+	Path          string     `json:"path,omitempty"`   // path prefix
+	Header        *alm.Match `json:"header,omitempty"` // header condition
+	Cookie        *alm.Match `json:"cookie,omitempty"` // cookie condition
+	Target        string     `json:"target"`           // preview ID
+	TargetService string     `json:"target_service"`   // its service
+	Added         time.Time  `json:"added"`
 }
 
 // Project is per-project state.
 type Project struct {
 	Current     string `json:"current,omitempty"`      // the preview PROJECT.localhost shows
 	CurrentLink string `json:"current_link,omitempty"` // that hostname, once linked
+	Group       string `json:"group,omitempty"`        // its alm proxy group, once applied
+	Rules       []Rule `json:"rules,omitempty"`
+}
+
+// Network is the shared Docker network, when preview created it.
+type Network struct {
+	Name    string `json:"name"`
+	Created bool   `json:"created"` // preview created it, so it may remove it
 }
 
 // State is state.json.
 type State struct {
 	Previews map[string]*Preview `json:"previews"`
 	Projects map[string]*Project `json:"projects"`
+	Network  *Network            `json:"network,omitempty"`
+}
+
+// Consumers are the previews attached to provider, by ID, with the service
+// of each that uses it.
+func (st *State) Consumers(provider string) []Attachment {
+	var out []Attachment
+	for _, p := range st.Sorted("") {
+		for _, svc := range sortedKeys(p.Shares) {
+			if sh := p.Shares[svc]; sh.Provider == provider {
+				out = append(out, Attachment{Consumer: p.ID, Service: svc, Share: *sh})
+			}
+		}
+	}
+	return out
+}
+
+// Attachment is one consumer's use of a provider.
+type Attachment struct {
+	Consumer string `json:"consumer"`
+	Service  string `json:"service"`
+	Share
+}
+
+// UsesNetwork says whether any preview still joins or uses the shared network.
+func (st *State) UsesNetwork() bool {
+	for _, p := range st.Previews {
+		if p.Status != "down" && (len(p.Joined) > 0 || len(p.Shares) > 0 || len(p.Wires) > 0) {
+			return true
+		}
+	}
+	return false
+}
+
+func sortedKeys[V any](m map[string]V) []string {
+	out := make([]string, 0, len(m))
+	for k := range m {
+		out = append(out, k)
+	}
+	sort.Strings(out)
+	return out
 }
 
 // Store is state.json in one ALM_PLUGIN_HOME.

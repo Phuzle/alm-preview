@@ -1,0 +1,24 @@
+# Provider of a shared Keycloak. Start it once (`alm pv up` here), then other
+# projects' previews use it with `alm pv up --share keycloak=sso/main`.
+name: sso
+
+start:
+  compose: [compose.yml]
+  ready_timeout: 600            # Keycloak can take minutes on a busy VM
+
+services:
+  keycloak:
+    container_port: 8080
+    port_env: KEYCLOAK_PORT
+    public: true                # https://main.sso.localhost
+    shareable: true             # joins alm-pv-shared as keycloak.sso-main
+
+env:
+  KC_HOSTNAME: "{{url.keycloak}}"   # the public issuer
+
+# Keycloak has no safe wildcard for redirect URIs, so each consumer preview
+# registers its own URL when it attaches and removes it when it goes. They
+# run again for every attached consumer whenever this preview starts.
+hooks:
+  on_attach: sh hooks/keycloak-redirects.sh add
+  on_detach: sh hooks/keycloak-redirects.sh remove

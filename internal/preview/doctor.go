@@ -98,6 +98,8 @@ func (e *Env) Doctor(ctx context.Context, dir string) []Check {
 	}
 	if v, err := dock.ComposeVersion(ctx); err != nil {
 		add("docker compose", "fail", err.Error())
+	} else if !AtLeast(v, 2, 24) {
+		add("docker compose", "warn", v+": shared services need 2.24 or later (for !reset in the generated override)")
 	} else {
 		add("docker compose", "ok", v)
 	}
@@ -198,4 +200,15 @@ func contains(xs []string, x string) bool {
 		}
 	}
 	return false
+}
+
+// AtLeast reports whether a version like "v2.24.1" or "5.8.1-desktop.1" is
+// at least major.minor. A version it can't read counts as new enough.
+func AtLeast(v string, major, minor int) bool {
+	v = strings.TrimPrefix(strings.TrimSpace(v), "v")
+	var a, b int
+	if n, _ := fmt.Sscanf(v, "%d.%d", &a, &b); n < 2 {
+		return true
+	}
+	return a > major || a == major && b >= minor
 }

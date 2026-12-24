@@ -98,11 +98,16 @@ func indent(s, pre string) string {
 	return strings.Join(lines, "\n")
 }
 
-// claimHost refuses a hostname alm already links unless this plugin's state
-// says it made that link: preview never relinks what it didn't create.
-func claimHost(routes map[string]alm.Route, st *state.State, host, owner string) error {
-	if _, taken := routes[host]; !taken {
+// claimHost refuses a hostname alm already links unless it's in this
+// preview's own group, or it's a link from before groups that this plugin's
+// state says it made: preview never relinks what it didn't create.
+func claimHost(routes map[string]alm.Route, st *state.State, host, owner, group string) error {
+	r, taken := routes[host]
+	if !taken || r.Group == group {
 		return nil
+	}
+	if r.Group != "" {
+		return fmt.Errorf("%s is already linked by the alm proxy group %s; pick another --name", host, r.Group)
 	}
 	got := st.HostOwner(host)
 	if got == "" {
