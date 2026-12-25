@@ -25,6 +25,7 @@ var subcommands = [][2]string{
 	{"share", "Shareable services and who uses them"},
 	{"wire", "Recreate a service with another preview's upstream"},
 	{"route", "Live header, cookie and path rules"},
+	{"pair", "Pair the browser extension; ls, rm"},
 }
 
 var commandFlags = map[string][]string{
@@ -39,6 +40,7 @@ var commandFlags = map[string][]string{
 	"down":   {"--volumes", "--yes"},
 	"gc":     {"--yes", "--json"},
 	"doctor": {"--json"},
+	"pair":   {"--name", "--json", "--all"},
 }
 
 // complete answers `__complete COMMAND CURRENT PRIOR…`. It must be quick:

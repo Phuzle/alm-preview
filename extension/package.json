@@ -1,0 +1,19 @@
+{
+  "name": "alm-preview-extension",
+  "private": true,
+  "version": "0.3.0",
+  "description": "Browser extension for alm-preview: previews, badge, per-tab backend",
+  "type": "module",
+  "scripts": {
+    "build": "node build.mjs",
+    "watch": "node build.mjs --watch",
+    "typecheck": "tsc --noEmit",
+    "test": "vitest run"
+  },
+  "devDependencies": {
+    "@types/chrome": "^0.3.10",
+    "esbuild": "^0.28.2",
+    "typescript": "^7.1.2",
+    "vitest": "^5.1.2"
+  }
+}

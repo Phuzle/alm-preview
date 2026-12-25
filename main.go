@@ -40,6 +40,8 @@ const usage = `usage: alm preview COMMAND (or alm pv COMMAND)
   gc [--yes]                                      previews whose folder or branch is gone
   doctor [DIR] [--json]                           Docker, alm proxy, CA, manifest checks
   trust [DIR]                                     review and approve this checkout's manifest
+  pair [--name N]                                 a one-time code for the browser extension
+  pair ls [--json] | pair rm ID…|--all            paired browsers; rm revokes
 
   share ls [--project P] [--json]                 shareable services and who uses them
   wire ID SERVICE --UPSTREAM TARGET[.SERVICE]     recreate SERVICE with an upstream from another
@@ -66,6 +68,8 @@ func main() {
 		os.Exit(tool(args[1:]))
 	case "preview", "pv":
 		err = cli(args[1:])
+	case "serve-api": // the plugin's service (plugin.json)
+		err = serveAPI(args[1:])
 	case "--version", "version":
 		fmt.Println("alm-preview", version)
 	case "-h", "--help", "help":
@@ -425,6 +429,9 @@ func cli(args []string) error {
 
 	case "route":
 		return routeCmd(ctx, e, rest)
+
+	case "pair":
+		return pairCmd(e, rest)
 
 	case "trust":
 		f, err := parse(rest, "", "")

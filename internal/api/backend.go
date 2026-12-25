@@ -1,0 +1,45 @@
+package api
+
+import (
+	"bytes"
+	"context"
+
+	"github.com/phuzle/alm-preview/internal/preview"
+	"github.com/phuzle/alm-preview/internal/state"
+)
+
+// Envs is the Backend that runs the CLI's code. Each call gets a fresh Env
+// with no one to confirm: anything that would ask is refused or two-step.
+type Envs struct{ Home string }
+
+func (b Envs) env() *preview.Env { return &preview.Env{Home: b.Home, Out: &bytes.Buffer{}} }
+
+func (b Envs) List(ctx context.Context, memory bool) ([]preview.Row, error) {
+	return b.env().List(ctx, "", memory)
+}
+func (b Envs) Hosts() ([]preview.HostInfo, error) { return b.env().Hosts() }
+func (b Envs) Status(ctx context.Context, id string) (*preview.Status, error) {
+	return b.env().Status(ctx, id)
+}
+func (b Envs) Logs(ctx context.Context, id, service string, tail int) (string, error) {
+	var out bytes.Buffer
+	err := b.env().Logs(ctx, id, service, false, tail, &out)
+	return out.String(), err
+}
+func (b Envs) Start(ctx context.Context, id string) (string, error) { return b.env().Start(ctx, id) }
+func (b Envs) Stop(ctx context.Context, id string) (string, error)  { return b.env().Stop(ctx, id) }
+func (b Envs) Use(ctx context.Context, id string) (string, error)   { return b.env().Use(ctx, id) }
+
+// Down always takes two calls, data or not: the popup shows the list first.
+func (b Envs) Down(ctx context.Context, id string, volumes bool, token string) (*preview.DownResult, error) {
+	return b.env().Down(ctx, id, preview.DownOptions{Volumes: volumes, Token: token, MCP: true, TwoStep: true})
+}
+func (b Envs) Routes(ctx context.Context) ([]preview.RuleRow, error) {
+	return b.env().RouteList(ctx, "")
+}
+func (b Envs) Route(ctx context.Context, o preview.RouteOptions) (*preview.RouteResult, error) {
+	return b.env().Route(ctx, o)
+}
+func (b Envs) Unroute(ctx context.Context, rules []string) ([]state.Rule, error) {
+	return b.env().RouteRemove(ctx, "", rules)
+}

@@ -64,3 +64,26 @@ func TestMemory(t *testing.T) {
 		t.Errorf("got %s", got)
 	}
 }
+
+// The extension's down (MCP and TwoStep, no volumes) must list and hand out
+// a token, not delete at once as plain MCP down does.
+func TestTwoStepDownWithoutVolumes(t *testing.T) {
+	e := &Env{Home: t.TempDir()}
+	ds := []Deletion{{ID: "p/a", Items: []Item{{Kind: "container", Name: "pv-p-a-web-1"}}}}
+	plain := DownOptions{MCP: true}
+	if ok, _, _ := e.confirmDeletion(ds, "down:p/a", plain, plain.asks()); !ok {
+		t.Fatal("plain MCP down without volumes should go ahead")
+	}
+	o := DownOptions{MCP: true, TwoStep: true}
+	ok, res, err := e.confirmDeletion(ds, "down:p/a", o, o.asks())
+	if ok || err != nil || res == nil || res.Token == "" {
+		t.Fatalf("first step: ok=%v res=%+v err=%v", ok, res, err)
+	}
+	o.Token = res.Token
+	if ok, _, err := e.confirmDeletion(ds, "down:p/a", o, o.asks()); !ok || err != nil {
+		t.Fatalf("second step: %v %v", ok, err)
+	}
+	if ok, _, _ := e.confirmDeletion(ds, "down:p/a", o, o.asks()); ok {
+		t.Fatal("a token works once")
+	}
+}

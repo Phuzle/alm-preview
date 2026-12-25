@@ -4,7 +4,7 @@ An [alm](https://github.com/phuzle/alm) plugin that runs one copy of a
 project's Docker Compose stack per worktree, each with its own readable
 `.localhost` addresses. Previews can share heavy services (one Keycloak for
 all of them), and a frontend can be wired or routed to another preview's
-backend. See [PLAN.md](PLAN.md) for the design; this is milestone M2.
+backend. See [PLAN.md](PLAN.md) for the design; this is milestone M3.
 
 ```sh
 cd ~/src/shop-checkout        # a worktree of a repo with .alm/preview.yml
@@ -234,6 +234,8 @@ share ls [--project P] [--json]
 wire ID SERVICE --UPSTREAM ID[.SERVICE]
 route ID --to ID[.SERVICE] [--path P] [--header 'N: V'] [--cookie N=V] [--service S | --current]
 route ls [PROJECT] [--json] | route rm RULE|ID…
+pair [--name N] | pair ls [--json] | pair rm ID…|--all
+serve-api [--no-link] [--addr HOST:PORT]     # run by alm as the plugin's service
 ```
 
 An ID left out means the preview of the current folder. `down` keeps volumes
@@ -261,11 +263,59 @@ alm serves them as `alm_preview_TOOL`:
 | `up` (with `share`, `unshare`), `stop`, `start`, `wire` | run (refused for an untrusted manifest) |
 | `down`, `gc` | run. With data: the first call deletes nothing and returns the list and a token; a second call with that token deletes exactly that list |
 
+## Browser extension
+
+The plugin has a service, `alm-preview serve-api`, which alm runs under
+launchd once the plugin is installed. It listens on 127.0.0.1 only, at a free
+port, and links itself as `https://preview.localhost` in the alm group
+`preview-api` (removed again when it stops). Its log is
+`~/.config/alm/plugins/preview/logs/api.log`.
+
+The Chrome extension in [extension/](extension) talks to it. To install it
+unpacked:
+
+```sh
+make extension     # npm install, typecheck, tests, build into extension/dist
+```
+
+Then open `chrome://extensions`, turn on Developer mode, click Load unpacked
+and choose `extension/dist`. Its ID is always
+`ocibkcmekoflmdfahcmmldnhlhpbpejn` (fixed by the key in the manifest), and the
+API accepts requests only from that origin. To allow another one, such as a
+build with a different key, set `ALM_PREVIEW_ORIGINS` (comma-separated
+`chrome-extension://ID` values) in the service's environment.
+
+To pair it, run `alm pv pair` and type the code it prints into the popup. A
+code works once, for five minutes; five wrong codes void every code waiting.
+`alm pv pair ls` lists paired browsers and `alm pv pair rm ID` (or `--all`)
+revokes them. Tokens are stored only as hashes. Pairing and every change need the
+extension's `Origin`; Chrome leaves `Origin` off an extension's GETs, so
+those are let through on `Sec-Fetch-Site: none` with a token. Pairing is terminal-only on purpose: there is no MCP
+tool for it.
+
+What it does:
+
+- **Popup:** projects and previews with branch, commit, health and memory;
+  open, copy URL, use, stop, start, last log lines, and remove. Remove first
+  shows the exact list of what goes (the same as `pv down`), then deletes only
+  that list.
+- **Badge:** the toolbar shows which preview the current tab is on, from its
+  hostname; purple when the tab has a backend override.
+- **Page banner:** an optional thin bar, `slug · branch · commit`, turned on
+  in the popup's footer and hidden per tab with its ×.
+- **Per-tab backend:** for a shared frontend (`PROJECT.localhost` or a
+  preview's own address) with `route --header` rules, the popup's "This tab"
+  card picks a backend for that tab alone. A `declarativeNetRequest` session
+  rule scoped to the tab adds the header (`X-Preview: SLUG` for rules the
+  popup adds); closing the tab drops it. Cookies are shared by every tab on
+  the same hostname, so a sign-in from one backend can show up in another.
+
 ## Development
 
 ```sh
 make test          # unit tests
 make integration   # examples/hello and testdata/route in Docker: links, groups, use, route, wire
+make extension     # the extension's typecheck, unit tests and build
 ALM_PREVIEW_KEYCLOAK=1 make integration   # also examples/shared-keycloak (about five minutes)
 ```
 

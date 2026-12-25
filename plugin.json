@@ -1,7 +1,7 @@
 {
   "api": 1,
   "name": "preview",
-  "version": "0.2.0",
+  "version": "0.3.0",
   "summary": "One copy of a project's stack per worktree, with .localhost addresses",
   "homepage": "https://github.com/phuzle/alm-preview",
   "alm": "0.11.0",
@@ -356,6 +356,14 @@
           }
         }
       }
+    }
+  ],
+  "services": [
+    {
+      "name": "api",
+      "args": [
+        "serve-api"
+      ]
     }
   ]
 }
