@@ -2,7 +2,7 @@
 
 An alm plugin that runs one copy of a project's stack per worktree, branch or PR, gives each a readable address, and lets you switch, share and route between them from the CLI, MCP or a browser extension.
 
-**Status (24 Dec 2026):** approved by Shivam. M1 is built and merged; experiments E1, E1a and E2 ran (results in `experiments/RESULTS.md`, folded into section 7). M2 is built and merged; what changed from this plan is under "M2 as built" in section 7. M3 is next. No GitHub repo yet: ask before creating it.
+**Status (24 Dec 2026):** approved by Shivam. M1 is built and merged; experiments E1, E1a and E2 ran (results in `experiments/RESULTS.md`, folded into section 7). M2 is built and merged; what changed from this plan is under "M2 as built" in section 7. M3 (local API and Chrome extension) is built on its branch, not yet merged; what changed is under "M3 as built" in section 8. Still open for M3: the two-tab cache check and the in-browser end-to-end test, which wait on Claude in Chrome being connected. No GitHub repo yet: ask before creating it.
 
 Items marked **(proposed)** are details Claude filled in and Shivam has not specifically confirmed.
 
@@ -261,6 +261,29 @@ alm was used only through its commands; nothing was missing from it for M2. Know
 - Destructive actions open a confirm in the popup with the same list as the CLI.
 - Shipped as an unpacked extension first; Chrome Web Store later **(proposed)**. Firefox after Chrome.
 
+### M3 as built
+
+Tested with Go unit tests (pairing; the API's Host and Origin checks, preflight, tokens, pairing, actions, two-step remove, event stream; `down` with `TwoStep`) and extension unit tests (state, badge, rule building and reconcile, SSE parsing, the API client). Against the running service through `https://preview.localhost`, with two `examples/hello` previews and a header rule: the Origin check, listing with memory, logs, the first step of a remove (exact list, nothing deleted) and the event stream through alm's proxy.
+
+**Cache check:** not run yet. The setup is in place: `examples/hello` serves `/cache-check.html` (`no-store`) which loads `/cache-check.js` (`public, max-age=600`), and each says which preview served it; the proxy answers with `Vary: X-Preview` on a route with a header rule (checked with curl). To run: in tab 1 open `https://a.hello.localhost/cache-check.html` with no header; in tab 2 pick backend `b` in the popup and load the same URL; compare the "script from" lines and the resources' `transferSize`, then repeat in the other order.
+
+Changes from the text above, and why:
+
+| | Plan said | Built | Why |
+|---|---|---|---|
+| 1 | "checks `Origin` is the extension" | The extension's ID is fixed by a public key in its manifest (`ocibkcmekoflmdfahcmmldnhlhpbpejn`); the API allows that origin plus any in `ALM_PREVIEW_ORIGINS`. Requests also need `Host: preview.localhost` (or loopback on its own port) | An unpacked extension otherwise gets a different ID per folder; the Host check stops DNS rebinding |
+| 2 | Token kept in extension storage | Stored at rest only as a sha256 hash, bound to the origin it paired from; codes are `XXXX-XXXX`, work once, for five minutes, and five wrong codes void all waiting codes | A leaked `pairing.json` gives nothing usable; guessing a code is not practical |
+| 3 | Every request needs the token | Except `GET /api/health` (Origin still needed) and `POST /api/pair` | The popup has to tell "not running" from "not paired" before it has a token |
+| 4 | Destructive actions confirm with the same list | Remove is always two-step in the API, even without volumes (`DownOptions.TwoStep`): the first call returns the list and a token, the second deletes exactly that | A click in a popup is easier to make by mistake than typing `down` |
+| 5 | Per-tab header from `route` rules | The popup also adds a rule: "Add" creates `X-Preview: SLUG` on the tab's host through the API, then sets the tab's header | Otherwise the switch would be empty until someone ran `pv route` |
+| 6 | Server-sent events | Read with `fetch` streaming, not `EventSource`; memory is left out of live updates (fetched on open and Refresh) | `EventSource` can't send the `Authorization` header; `docker stats` every few seconds is too heavy |
+| 7 | — | No MCP tool for pairing | Pairing grants a browser full control; it should need someone at the terminal |
+| 8 | Linked as `preview.localhost` | In its own alm group `preview-api`, removed when the service stops, with `api.json` (port, pid) in the plugin's home | Same group rules as previews; nothing stale after a stop |
+| 9 | — | A project named `preview` would collide with `preview.localhost` | Not enforced yet; noted for M4 |
+| 10 | — | `version` reads `dev` unless built with ldflags (GoReleaser sets it) | `make link` doesn't set it |
+
+alm was used only through its commands (`plugin.json` `services`, `alm proxy apply`/`rm --group`); nothing was missing from it for M3.
+
 ## 9. M4: sleep, wake and data
 
 - **Sleep:** previews idle for N hours (no proxied requests, judged from alm proxy's per-link last-request time, R7, or the API) are stopped. Default off **(proposed)**.
@@ -307,5 +330,5 @@ Still open:
 2. ~~M1~~: built and merged. Next for it: try it on a real project (see `notes/`).
 3. ~~E1, E1a, E2~~: done on Colima. E1a on Docker Desktop and OrbStack still to do.
 4. ~~M2~~: built and merged (shared services with the replacing override, backchannel, `public_names`, hooks with re-attach, `wire`, `route`, links in alm groups).
-5. M3: extension and local API.
+5. M3: local API, pairing and the Chrome extension built on branch `claude/m3-ad4707`; the cache check and the in-browser test are still to do, then merge.
 6. M4: sleep, wake, data.
