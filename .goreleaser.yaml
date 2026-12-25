@@ -10,7 +10,7 @@ before:
     - go mod tidy
     - go test ./...
     # plugin.json carries the release's version.
-    - sh -c 'sed -i.bak -E "s/\"version\": \"[^\"]*\"/\"version\": \"{{ .Version }}\"/" plugin.json && rm plugin.json.bak'
+    - sh scripts/set-version.sh {{ .Version }}
 
 builds:
   - binary: alm-preview
