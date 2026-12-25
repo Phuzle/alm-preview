@@ -20,6 +20,14 @@ import (
 // never idle.
 
 // Activity says when hostnames last got a request through alm's proxy.
+//
+// An implementation over alm's R7 (proposed, not shipped) should report, per
+// hostname, the latest of its last request and when counting began for its
+// current target, and now while it has open connections (so a never-opened
+// preview can still go idle, and an open WebSocket keeps it busy); with
+// several links on one hostname, the latest. Nothing here health-checks
+// through a hostname, which would count as use: waking checks containers and
+// their published ports.
 type Activity interface {
 	// LastRequest maps hostnames to their last request. A hostname left out
 	// is unknown, and unknown is never idle.
