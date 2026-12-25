@@ -1,7 +1,7 @@
 {
   "api": 1,
   "name": "preview",
-  "version": "0.3.0",
+  "version": "0.4.0",
   "summary": "One copy of a project's stack per worktree, with .localhost addresses",
   "homepage": "https://github.com/phuzle/alm-preview",
   "alm": "0.11.0",
@@ -118,7 +118,7 @@
       "name": "up",
       "title": "Start a preview",
       "access": "run",
-      "description": "Start or update the preview of a checkout: runs the project's start (docker compose up), links its .localhost hostnames and returns the URLs. share replaces some of its services with another preview's shared ones (the provider's on_attach hook runs). Refused if the manifest isn't trusted yet; the user approves it with `alm pv trust DIR` in a terminal.",
+      "description": "Start or update the preview of a checkout: runs the project's start (docker compose up), links its .localhost hostnames and returns the URLs. share replaces some of its services with another preview's shared ones (the provider's on_attach hook runs). Refused if the manifest isn't trusted yet; the user approves it with `alm pv trust DIR` in a terminal. data_from seeds the new preview's copyable volumes (manifest volumes: {KEY: {copy: true}}) from another preview of the project before it starts; refused while that preview runs unless stop_source (stopped for the copy, then started again) or live_copy (copied while running; may be inconsistent).",
       "inputSchema": {
         "type": "object",
         "required": [
@@ -157,6 +157,18 @@
               "type": "string"
             },
             "description": "Services to run its own copy of again"
+          },
+          "data_from": {
+            "type": "string",
+            "description": "PROJECT/SLUG (or a slug of the same project) whose copyable volumes fill this preview's new volumes"
+          },
+          "stop_source": {
+            "type": "boolean",
+            "description": "With data_from: stop that preview for the copy and start it again (consistent copy, short outage)"
+          },
+          "live_copy": {
+            "type": "boolean",
+            "description": "With data_from: copy while it runs (no outage; a database's copy may be inconsistent)"
           }
         }
       }
@@ -193,6 +205,50 @@
             "type": "string"
           }
         }
+      }
+    },
+    {
+      "name": "sleep",
+      "title": "Put a preview to sleep",
+      "access": "run",
+      "description": "Stop a preview's containers and point its hostnames at preview's API service, so the next request on them shows a starting page and starts it again. Refused while other previews use its shared services or are wired to it, or when the API service isn't running.",
+      "inputSchema": {
+        "type": "object",
+        "required": [
+          "id"
+        ],
+        "properties": {
+          "id": {
+            "type": "string"
+          }
+        }
+      }
+    },
+    {
+      "name": "wake",
+      "title": "Wake a sleeping preview",
+      "access": "run",
+      "description": "Start a sleeping preview, wait until its services take connections, and point its hostnames back at it. Refused if its manifest is no longer trusted.",
+      "inputSchema": {
+        "type": "object",
+        "required": [
+          "id"
+        ],
+        "properties": {
+          "id": {
+            "type": "string"
+          }
+        }
+      }
+    },
+    {
+      "name": "autosleep",
+      "title": "Autosleep settings",
+      "access": "read",
+      "description": "The idle time after which previews sleep (globally and per project; off by default), where last-request times come from, and each preview's idle verdict. Settings are changed with `alm pv autosleep` in a terminal.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {}
       }
     },
     {

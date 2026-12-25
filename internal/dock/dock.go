@@ -314,3 +314,36 @@ func WaitHealthy(ctx context.Context, project string, timeout time.Duration) err
 		}
 	}
 }
+
+// VolumeLabel is the label compose puts on a volume with its key in the
+// compose file.
+const VolumeLabel = "com.docker.compose.volume"
+
+// CopyImage runs the throwaway container that copies one volume into another.
+const CopyImage = "alpine:3"
+
+// VolumesByKey maps a compose project's volumes by their compose key.
+func VolumesByKey(ctx context.Context, project string) (map[string]string, error) {
+	s, err := run(ctx, "volume", "ls", "--filter", "label="+ProjectLabel+"="+project,
+		"--format", `{{.Name}}	{{.Label "`+VolumeLabel+`"}}`)
+	if err != nil {
+		return nil, err
+	}
+	out := map[string]string{}
+	for _, line := range strings.Split(strings.TrimSpace(s), "\n") {
+		name, key, ok := strings.Cut(strings.TrimSpace(line), "\t")
+		if ok && key != "" {
+			out[key] = name
+		}
+	}
+	return out, nil
+}
+
+// CopyVolume copies everything in volume from into volume to, keeping
+// owners, modes and times, with a throwaway container (`cp -a`). from is
+// mounted read-only.
+func CopyVolume(ctx context.Context, from, to, label string) error {
+	_, err := run(ctx, "run", "--rm", "--network", "none", "--label", label,
+		"-v", from+":/from:ro", "-v", to+":/to", CopyImage, "cp", "-a", "/from/.", "/to/")
+	return err
+}

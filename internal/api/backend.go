@@ -3,6 +3,7 @@ package api
 import (
 	"bytes"
 	"context"
+	"time"
 
 	"github.com/phuzle/alm-preview/internal/preview"
 	"github.com/phuzle/alm-preview/internal/state"
@@ -10,9 +11,15 @@ import (
 
 // Envs is the Backend that runs the CLI's code. Each call gets a fresh Env
 // with no one to confirm: anything that would ask is refused or two-step.
-type Envs struct{ Home string }
+type Envs struct {
+	Home     string
+	WakePort int              // this service's port: sleeping previews link to it
+	Activity preview.Activity // last-request times for autosleep; nil knows nothing
+}
 
-func (b Envs) env() *preview.Env { return &preview.Env{Home: b.Home, Out: &bytes.Buffer{}} }
+func (b Envs) env() *preview.Env {
+	return &preview.Env{Home: b.Home, Out: &bytes.Buffer{}, WakePort: b.WakePort}
+}
 
 func (b Envs) List(ctx context.Context, memory bool) ([]preview.Row, error) {
 	return b.env().List(ctx, "", memory)
@@ -42,4 +49,28 @@ func (b Envs) Route(ctx context.Context, o preview.RouteOptions) (*preview.Route
 }
 func (b Envs) Unroute(ctx context.Context, rules []string) ([]state.Rule, error) {
 	return b.env().RouteRemove(ctx, "", rules)
+}
+
+func (b Envs) Sleep(ctx context.Context, id string) (string, error) { return b.env().Sleep(ctx, id) }
+func (b Envs) Wake(ctx context.Context, id string) (string, error)  { return b.env().Wake(ctx, id) }
+func (b Envs) Rewake(ctx context.Context) []string                  { return b.env().Rewake(ctx) }
+
+func (b Envs) WakeTarget(host, path string, header, cookie func(string) string) (string, string) {
+	st, err := (state.Store{Home: b.Home}).Load()
+	if err != nil {
+		return "", ""
+	}
+	id := preview.WakeTarget(st, host, path, header, cookie)
+	if p := st.Previews[id]; p != nil {
+		return id, p.Status
+	}
+	return "", ""
+}
+
+func (b Envs) SleepIdle(ctx context.Context, now time.Time) ([]preview.IdleRow, error) {
+	act := b.Activity
+	if act == nil {
+		act = preview.NoActivity{}
+	}
+	return b.env().SleepIdle(ctx, act, now)
 }

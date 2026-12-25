@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "alm-preview",
-  "version": "0.3.0",
+  "version": "0.4.0",
   "description": "Your alm-preview stacks: open, switch, start and stop previews, and pick a tab's backend.",
   "key": "MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEA/ID7aZAJCROs54Spdskk9fNwWG5nq8ADiLzi/zablFm2MzIozAHTu4I4Wv3XM43/NrmQPC8qcNLySx+kAUunECMkHXSq+mJiJIkgKLM1q78HTyF07xbp8kw9sdWR9YFhr1rc1mvGitM8cGFP5zXoprLIk+yLi3lknNhq9AD1mgh0Kme2dZnZu4H8BqDOnDTK50ky0MGf4dijsCLQKc4+HOdtM3GfOB1TxS+8ZHg0d3bi3Ypi4mBtgfcCwT8eiN0AA0c8E0p+g0fdtjcpzNt2y/GwE9vNsPCuEVCUqCrdvrJ+MMZBBUcP0hXKWB1husCoawaxhNssdUjsZThCjy1XrwIDAQAB",
   "minimum_chrome_version": "120",

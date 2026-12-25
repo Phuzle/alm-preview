@@ -1,7 +1,7 @@
 {
   "name": "alm-preview-extension",
   "private": true,
-  "version": "0.3.0",
+  "version": "0.4.0",
   "description": "Browser extension for alm-preview: previews, badge, per-tab backend",
   "type": "module",
   "scripts": {

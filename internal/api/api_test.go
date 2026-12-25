@@ -90,9 +90,13 @@ func setup(t *testing.T) (*Server, *fake, *httptest.Server) {
 	s := New(f, t.TempDir(), []string{ext}, "test")
 	ts := httptest.NewServer(s.Handler())
 	t.Cleanup(func() { ts.Close(); s.Close() })
-	// The Host check allows 127.0.0.1 on our own port only.
-	fmt.Sscanf(ts.URL[strings.LastIndexByte(ts.URL, ':')+1:], "%d", &s.Port)
+	setPort(s, ts)
 	return s, f, ts
+}
+
+// setPort tells s its port: the Host check allows 127.0.0.1 on it only.
+func setPort(s *Server, ts *httptest.Server) {
+	fmt.Sscanf(ts.URL[strings.LastIndexByte(ts.URL, ':')+1:], "%d", &s.Port)
 }
 
 type req struct {

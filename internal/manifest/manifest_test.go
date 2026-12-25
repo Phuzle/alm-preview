@@ -296,3 +296,40 @@ hooks:
 		}
 	}
 }
+
+func TestVolumesM4(t *testing.T) {
+	a, _ := Parse([]byte(sample))
+	b, err := Parse([]byte(sample + "volumes:\n  pgdata: {copy: true}\n  cache: {}\n"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	b.defaults()
+	if err := b.Validate(); err != nil {
+		t.Fatal(err)
+	}
+	if got := b.CopyableVolumes(); len(got) != 1 || got[0] != "pgdata" {
+		t.Errorf("copyable: %v", got)
+	}
+	if a.TrustHash() == b.TrustHash() {
+		t.Error("a copyable volume didn't change the trust hash")
+	}
+	// A volume without copy changes nothing, so older approvals hold.
+	c, _ := Parse([]byte(sample + "volumes:\n  cache: {}\n"))
+	if a.TrustHash() != c.TrustHash() {
+		t.Error("a volume without copy changed the trust hash")
+	}
+	if !strings.Contains(b.TrustedYAML(), "pgdata") {
+		t.Error("TrustedYAML misses the copyable volume")
+	}
+	d, _ := Parse([]byte(sample + "volumes:\n  _bad: {copy: true}\n  empty:\n"))
+	d.defaults()
+	err = d.Validate()
+	for _, want := range []string{"volumes._bad", "volumes.empty is empty"} {
+		if err == nil || !strings.Contains(err.Error(), want) {
+			t.Errorf("want %q in %v", want, err)
+		}
+	}
+	if _, err := Parse([]byte(sample + "volumes:\n  pgdata: {copy: true, size: 1}\n")); err == nil {
+		t.Error("unknown volume key accepted")
+	}
+}

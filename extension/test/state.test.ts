@@ -86,6 +86,8 @@ describe("lists", () => {
     expect(health("partial (1/2 running)")).toBe("warn");
     expect(health("stopped")).toBe("off");
     expect(health("down (data kept)")).toBe("off");
+    expect(health("sleeping")).toBe("sleep");
+    expect(health("sleeping (waking)")).toBe("warn");
   });
   it("groups by project in order", () => {
     expect(byProject(snap.previews).map((g) => [g.project, g.rows.length])).toEqual([["shop", 3], ["sso", 1]]);

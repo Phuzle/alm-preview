@@ -56,6 +56,11 @@ type Preview struct {
 	// each has there (shareable services and wire targets).
 	Joined map[string]string `json:"joined,omitempty"`
 
+	// M4.
+	SeededFrom string    `json:"seeded_from,omitempty"` // the preview its volumes were copied from
+	Slept      time.Time `json:"slept,omitzero"`        // when it was put to sleep
+	Woken      time.Time `json:"woken,omitzero"`        // when it last woke
+
 	Error   string    `json:"error,omitempty"`
 	Created time.Time `json:"created"`
 	Updated time.Time `json:"updated"`

@@ -30,12 +30,15 @@ const usage = `usage: alm preview COMMAND (or alm pv COMMAND)
   up [DIR] [--name S] [--no-build] [--profile P]  start this checkout's preview
      [--share SERVICE=PROJECT/SLUG[.SERVICE]]     use another preview's service instead of its own
      [--unshare SERVICE]                          run its own copy again
+     [--data-from ID [--stop-source|--live-copy]] copy ID's copyable volumes into the new ones first
   ls [--project P] [--json]                       previews: folder, branch, state, URLs, memory
   status [ID] [--json]                            services, health, links, ports
   use ID                                          point PROJECT.localhost at ID
   open [ID [SERVICE]] [--print]                   open a service in the browser
   logs [ID [SERVICE]] [-f] [--tail N]
   stop [ID] | start [ID]                          keep containers and data
+  sleep [ID] | wake [ID]                          stop, and let a request on its addresses start it
+  autosleep [--project P] [AFTER|off|default]     sleep previews idle for AFTER (4h); no value shows
   down [ID] [--volumes] [--yes]                   remove containers and links; --volumes also data
   gc [--yes]                                      previews whose folder or branch is gone
   doctor [DIR] [--json]                           Docker, alm proxy, CA, manifest checks
@@ -232,11 +235,15 @@ func cli(args []string) error {
 		return nil
 
 	case "up":
-		f, err := parse(rest, "no-build", "name profile share unshare")
+		f, err := parse(rest, "no-build stop-source live-copy", "name profile share unshare data-from")
 		if err != nil {
 			return err
 		}
 		if err := f.maxArgs(1); err != nil {
+			return err
+		}
+		mode, err := sourceMode(f.bools["stop-source"], f.bools["live-copy"], f.str("data-from"))
+		if err != nil {
 			return err
 		}
 		var shares []preview.ShareFlag
@@ -247,7 +254,8 @@ func cli(args []string) error {
 			}
 			shares = append(shares, sf)
 		}
-		res, err := e.Up(ctx, orDot(f.arg(0)), preview.UpOptions{Name: f.str("name"), NoBuild: f.bools["no-build"], Profiles: f.strs["profile"], Share: shares, Unshare: f.strs["unshare"]})
+		res, err := e.Up(ctx, orDot(f.arg(0)), preview.UpOptions{Name: f.str("name"), NoBuild: f.bools["no-build"], Profiles: f.strs["profile"], Share: shares, Unshare: f.strs["unshare"],
+			DataFrom: f.str("data-from"), SourceMode: mode})
 		if err != nil {
 			return err
 		}
@@ -344,6 +352,28 @@ func cli(args []string) error {
 			fmt.Println(msg)
 		}
 		return err
+
+	case "sleep", "wake":
+		f, err := parse(rest, "", "")
+		if err != nil {
+			return err
+		}
+		if err := f.maxArgs(1); err != nil {
+			return err
+		}
+		var msg string
+		if cmd == "sleep" {
+			msg, err = e.Sleep(ctx, f.arg(0))
+		} else {
+			msg, err = e.Wake(ctx, f.arg(0))
+		}
+		if err == nil {
+			fmt.Println(msg)
+		}
+		return err
+
+	case "autosleep":
+		return autosleepCmd(ctx, e, rest)
 
 	case "down", "rm":
 		f, err := parse(rest, "volumes yes y", "")
@@ -454,6 +484,81 @@ func orDot(s string) string {
 	return s
 }
 
+func autosleepCmd(ctx context.Context, e *preview.Env, rest []string) error {
+	f, err := parse(rest, "json", "project")
+	if err != nil {
+		return err
+	}
+	if err := f.maxArgs(1); err != nil {
+		return err
+	}
+	if v := f.arg(0); v != "" {
+		if err := e.SetSleepAfter(f.str("project"), v); err != nil {
+			return err
+		}
+		where := "every project"
+		if f.str("project") != "" {
+			where = f.str("project")
+		}
+		fmt.Printf("autosleep for %s: %s\n", where, v)
+	}
+	act := preview.DefaultActivity()
+	cfg, rows, err := e.AutosleepStatus(ctx, act)
+	if err != nil {
+		return err
+	}
+	if f.bools["json"] {
+		return printJSON(map[string]any{"config": cfg, "activity": act.Name(), "previews": rows})
+	}
+	if f.arg(0) != "" {
+		return nil
+	}
+	fmt.Printf("default: %s\n", orOff(cfg.SleepAfter))
+	for _, name := range sortedKeys(cfg.Projects) {
+		fmt.Printf("%s: %s\n", name, orOff(cfg.Projects[name].SleepAfter))
+	}
+	fmt.Printf("last-request times: %s\n", act.Name())
+	if len(rows) > 0 {
+		w := tabwriter.NewWriter(os.Stdout, 0, 0, 2, ' ', 0)
+		fmt.Fprintln(w, "ID\tSTATUS\tAFTER\tLAST REQUEST\tVERDICT")
+		for _, r := range rows {
+			last := "-"
+			if !r.LastSeen.IsZero() {
+				last = r.LastSeen.Local().Format("2006-01-02 15:04")
+			}
+			v := r.Verdict
+			if r.Detail != "" {
+				v += ": " + r.Detail
+			}
+			fmt.Fprintf(w, "%s\t%s\t%s\t%s\t%s\n", r.ID, r.Status, r.SleepAfter, last, v)
+		}
+		w.Flush()
+	}
+	return nil
+}
+
+func orOff(s string) string {
+	if s == "" {
+		return "off"
+	}
+	return s
+}
+
+// sourceMode reads --stop-source and --live-copy.
+func sourceMode(stop, live bool, from string) (preview.SourceMode, error) {
+	switch {
+	case stop && live:
+		return "", errors.New("give --stop-source or --live-copy, not both")
+	case (stop || live) && from == "":
+		return "", errors.New("--stop-source and --live-copy go with --data-from")
+	case stop:
+		return preview.SourceStop, nil
+	case live:
+		return preview.SourceLive, nil
+	}
+	return preview.SourceRefuse, nil
+}
+
 func printUp(res *preview.UpResult) {
 	fmt.Printf("%s is up (%s)\n", res.ID, res.Dir)
 	names := make([]string, 0, len(res.URLs))
@@ -467,6 +572,13 @@ func printUp(res *preview.UpResult) {
 			mark = "  (public)"
 		}
 		fmt.Printf("  %-12s %s%s\n", n, res.URLs[n], mark)
+	}
+	if sd := res.Seeded; sd != nil {
+		fmt.Printf("  data from %s:\n", sd.From)
+		for _, v := range sd.Volumes {
+			fmt.Printf("    %s: %s → %s\n", v.Key, v.From, v.To)
+		}
+		fmt.Println("   ", sd.Note)
 	}
 	for _, w := range res.Warnings {
 		fmt.Println("  warning:", w)

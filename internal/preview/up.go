@@ -32,6 +32,13 @@ type UpOptions struct {
 	Share    []ShareFlag // services to take from another preview
 	Unshare  []string    // services to run again instead of a shared one
 	Only     []string    // recreate only these compose services (pv wire)
+
+	// DataFrom seeds the new preview's copyable volumes from this preview
+	// (PROJECT/SLUG or a slug of the same project) before it starts.
+	DataFrom   string
+	SourceMode SourceMode // what to do when DataFrom is running
+
+	noStart bool // create containers and volumes only (for seeding)
 }
 
 // Plan is everything `pv up` works out before starting anything.
@@ -193,6 +200,7 @@ type UpResult struct {
 	Public   string            `json:"public,omitempty"`
 	Current  bool              `json:"current"`
 	Warnings []string          `json:"warnings,omitempty"`
+	Seeded   *SeedResult       `json:"seeded,omitempty"`
 }
 
 // Up starts (or updates) the preview of dir.
@@ -231,6 +239,15 @@ func (e *Env) Up(ctx context.Context, dir string, o UpOptions) (*UpResult, error
 	}
 	if len(o.Only) > 0 && (old == nil || old.Status == "down") {
 		return nil, fmt.Errorf("%s isn't up: start it with `alm pv up` first", plan.ID)
+	}
+	var sp *seedPlan
+	if o.DataFrom != "" {
+		if len(o.Only) > 0 {
+			return nil, errors.New("--data-from can't be combined with recreating single services")
+		}
+		if sp, err = e.planSeed(ctx, st, plan, o.DataFrom, o.SourceMode); err != nil {
+			return nil, err
+		}
 	}
 
 	// Step 3: copy env_file from the main checkout.
@@ -313,6 +330,28 @@ func (e *Env) Up(ctx context.Context, dir string, o UpOptions) (*UpResult, error
 		if old != nil {
 			res.Warnings = append(res.Warnings, e.detach(ctx, old, dropped)...)
 		}
+	}
+
+	// Seeding: compose creates the containers and volumes without starting
+	// anything, the copyable volumes are filled, then the normal start.
+	if sp != nil {
+		ns := o
+		ns.noStart = true
+		if err := e.start(ctx, plan, ns); err != nil {
+			return fail(err)
+		}
+		seeded, err := e.seed(ctx, plan, sp)
+		if err != nil {
+			return fail(fmt.Errorf("seeding from %s: %w", sp.src.ID, err))
+		}
+		res.Seeded = seeded
+		o.NoBuild = true // just built
+		_ = e.store().Update(func(st *state.State) error {
+			if p := st.Previews[plan.ID]; p != nil {
+				p.SeededFrom = sp.src.ID
+			}
+			return nil
+		})
 	}
 
 	// Step 4: start.
@@ -450,10 +489,17 @@ func (e *Env) start(ctx context.Context, plan *Plan, o UpOptions) error {
 		base = append(base, "-f", ov)
 	}
 	args := append(base, "up", "-d", "--remove-orphans")
+	if o.noStart {
+		args = append(base, "up", "--no-start", "--remove-orphans")
+	}
 	if o.NoBuild {
 		args = append(args, "--no-build")
 	} else {
 		args = append(args, "--build")
+	}
+	if o.noStart {
+		e.printf("docker compose -p %s up --no-start (%s)\n", plan.Compose, plan.ID)
+		return dock.Compose(ctx, m.Root, env, e.out(), e.out(), args...)
 	}
 	if m.Start.Ready == "wait" {
 		args = append(args, "--wait", "--wait-timeout", fmt.Sprint(m.Start.ReadyTimeout))

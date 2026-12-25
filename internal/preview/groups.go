@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"slices"
 	"sort"
+	"strconv"
 
 	"github.com/phuzle/alm-preview/internal/alm"
 	"github.com/phuzle/alm-preview/internal/naming"
@@ -17,8 +18,10 @@ import (
 // halfway never leaves some links behind, and `pv use` is one step.
 
 // previewEntries are the links of p's group: each service it runs itself
-// (a shared service is the provider's link, not p's).
-func previewEntries(p *state.Preview) ([]alm.Entry, error) {
+// (a shared service is the provider's link, not p's). A sleeping preview's
+// links go to preview's own API on port wake, which wakes it (M4); with no
+// API (wake 0) they stay on the stopped containers.
+func previewEntries(p *state.Preview, wake int) ([]alm.Entry, error) {
 	var out []alm.Entry
 	for _, n := range p.ServiceNames() {
 		if _, shared := p.Shares[n]; shared {
@@ -28,16 +31,29 @@ func previewEntries(p *state.Preview) ([]alm.Entry, error) {
 		if s.Container == "" {
 			return nil, fmt.Errorf("%s: no container known for %s", p.ID, n)
 		}
-		out = append(out, alm.DockerEntry(s.Host, s.Container, s.ContainerPort))
+		out = append(out, entryFor(p, alm.DockerEntry(s.Host, s.Container, s.ContainerPort), wake))
 	}
 	return out, nil
+}
+
+// Sleeping is the status of a preview stopped by `pv sleep` (or for being
+// idle) whose hostnames wake it.
+const Sleeping = "sleeping"
+
+// entryFor sends e to the waking API instead when target p sleeps.
+func entryFor(p *state.Preview, e alm.Entry, wake int) alm.Entry {
+	if p != nil && p.Status == Sleeping && wake > 0 {
+		e.Source, e.Target = "port", strconv.Itoa(wake)
+	}
+	return e
 }
 
 // ProjectEntries are the entries of a project's group: the fixed address
 // pointing at the current preview, and every route rule whose hostname and
 // target are still there. Rules that can't apply now are returned as
 // warnings and kept in state.
-func ProjectEntries(st *state.State, project string) ([]alm.Entry, []string) {
+// Entries to a sleeping preview go to the waking API on port wake.
+func ProjectEntries(st *state.State, project string, wake int) ([]alm.Entry, []string) {
 	pr := st.Projects[project]
 	if pr == nil {
 		return nil, nil
@@ -62,7 +78,7 @@ func ProjectEntries(st *state.State, project string) ([]alm.Entry, []string) {
 			if host == "" {
 				host = naming.CurrentHost(project)
 			}
-			out = append(out, alm.DockerEntry(host, s.Container, s.ContainerPort))
+			out = append(out, entryFor(cur, alm.DockerEntry(host, s.Container, s.ContainerPort), wake))
 			linked[host] = true
 		}
 	}
@@ -83,7 +99,7 @@ func ProjectEntries(st *state.State, project string) ([]alm.Entry, []string) {
 		}
 		e := alm.DockerEntry(r.Host, ts.Container, ts.ContainerPort)
 		e.Path, e.Header, e.Cookie = r.Path, r.Header, r.Cookie
-		out = append(out, e)
+		out = append(out, entryFor(t, e, wake))
 	}
 	sort.SliceStable(out, func(i, j int) bool { return out[i].IsLink() && !out[j].IsLink() })
 	return out, warn
@@ -118,7 +134,7 @@ func (e *Env) applyPreview(ctx context.Context, id string) error {
 	if err != nil {
 		return err
 	}
-	entries, err := previewEntries(p)
+	entries, err := previewEntries(p, e.wakePort())
 	if err != nil {
 		return err
 	}
@@ -160,7 +176,7 @@ func (e *Env) applyProject(ctx context.Context, project string) ([]string, error
 	if pr == nil {
 		return nil, nil
 	}
-	entries, warn := ProjectEntries(st, project)
+	entries, warn := ProjectEntries(st, project, e.wakePort())
 	group := naming.ProjectGroup(project)
 	if len(entries) == 0 {
 		if pr.Group != "" {
