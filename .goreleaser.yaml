@@ -28,5 +28,10 @@ archives:
 checksum:
   name_template: checksums.txt
 
+release:
+  # The unpacked browser extension, built by scripts/extension-zip.sh.
+  extra_files:
+    - glob: build/alm-preview-extension.zip
+
 changelog:
   sort: asc

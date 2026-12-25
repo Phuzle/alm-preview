@@ -5,3 +5,4 @@ notes/*.local.md
 /alm-preview
 /dist/
 /.test-tmp/
+/build/
