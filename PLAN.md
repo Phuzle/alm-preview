@@ -2,7 +2,7 @@
 
 An alm plugin that runs one copy of a project's stack per worktree, branch or PR, gives each a readable address, and lets you switch, share and route between them from the CLI, MCP or a browser extension.
 
-**Status (25 Dec 2026):** approved by Shivam. M1 is built and merged; experiments E1, E1a and E2 ran (results in `experiments/RESULTS.md`, folded into section 7). M2 is built and merged; what changed from this plan is under "M2 as built" in section 7. M3 (local API and Chrome extension) is built, tested in Chrome for Testing and merged; what changed, and the cache check (Chrome keeps the versions apart), are under "M3 as built" in section 8. M4 is next. No GitHub repo yet: ask before creating it.
+**Status (25 Dec 2026):** approved by Shivam. M1 is built and merged; experiments E1, E1a and E2 ran (results in `experiments/RESULTS.md`, folded into section 7). M2 is built and merged; what changed from this plan is under "M2 as built" in section 7. M3 (local API and Chrome extension) is built, tested in Chrome for Testing and merged; what changed, and the cache check (Chrome keeps the versions apart), are under "M3 as built" in section 8. M4 (seeding, sleep and wake) is built on branch `claude/m4-e0e224`, not merged yet; what changed is under "M4 as built" in section 9. Autosleep waits for R7 from alm. No GitHub repo yet: ask before creating it.
 
 Items marked **(proposed)** are details Claude filled in and Shivam has not specifically confirmed.
 
@@ -294,6 +294,30 @@ alm was used only through its commands (`plugin.json` `services`, `alm proxy app
 - **Data seeding:** `pv up --data-from shop/main` copies the other preview's volumes before starting (`docker run --rm -v from:/from -v to:/to alpine cp -a`). Only volumes the manifest marks as copyable.
 - **Snapshots** **(proposed, maybe later):** `pv snapshot` / `pv restore` for a preview's volumes.
 
+### M4 as built
+
+**Built (25 Dec 2026)** on branch `claude/m4-e0e224`, with alm 0.12.0 (still needing only 0.11.0). Tested with unit tests (copyable volumes and their trust hash; sleeping previews' entries in both groups; which preview a request on a hostname wakes, rules included; idle verdicts; the config; the starting page, one wake per preview, a failure and its retry, the sleep and wake actions) and an integration test on `examples/hello` against Docker and alm's real proxy, with its own API service on a scratch home: seeding refused while the source runs, then `--stop-source` (the source back up, the copy independent of it), refused into existing data; sleep refused with no API; sleep, the starting page on the preview's own hostname, the preview answering and its links back on its containers; the API restarted on another port and both groups moved to it; waking through the project's fixed address; autosleep off by default and "unknown" with a setting. `make extension` passes.
+
+Changes from the text above, and why:
+
+| | Plan said | Built | Why |
+|---|---|---|---|
+| 1 | "volumes the manifest marks as copyable" | Top-level `volumes: {KEY: {copy: true}}`, by the compose volume key; validated; part of the trust hash only when one is copyable | Leaves room for other per-volume options (snapshots); keeps older approvals valid |
+| 2 | Copy "before starting" | `docker compose up --no-start` creates the containers and volumes, then the copy (`alpine:3`, `cp -a`, source read-only, `--network none`), then the normal `up` | Compose names and labels the volumes itself, so nothing pretends to be compose's; refused for `start.command` |
+| 3 | — | Only into volumes this `up` creates, only within one project; a missing source volume starts empty with a note | Never overwrites or merges data; another project's keys mean something else |
+| 4 | — | A running source is refused unless `--stop-source` (stop for the copy, start again) or `--live-copy`; the result says which and whether the copy is consistent | A database copied while writing may not open; the caller decides between an outage and a risk |
+| 5 | Seeding over MCP and the API | MCP `up` takes `data_from`, `stop_source`, `live_copy`; not in the local API | The API has no `up` |
+| 6 | Relink to the API | A new status, `sleeping`. The preview's group, and the project's fixed address and rules whose target sleeps, point at the API's port (`source: port`); the API matches a request to a preview by hostname, then by rule as alm does (longest path, header, cookie) | Rules and the fixed address lead to a sleeping preview too |
+| 7 | "starting…" page | 503 with `Retry-After` and a two-second refresh (plain text for non-HTML requests), shown until the preview's containers are healthy and its ports take connections, then both groups re-applied; a failure is shown for 30 s, then retried; one wake per preview at a time | The reload after relinking reaches the app, not a half-started one |
+| 8 | — | `pv sleep`, `pv wake` (and `start` wakes), CLI, MCP and API actions; the popup has Sleep and Wake and a blue dot | Same reach as stop/start |
+| 9 | — | Sleep is refused when the API isn't running, and for providers with consumers or wire targets | Nothing would wake them: those requests don't pass their hostnames |
+| 10 | — | The API re-points sleeping previews at its new port when it starts | Its port is random each run |
+| 11 | Idle from R7 "or the API" | An `Activity` interface (last request per hostname); unknown is never idle; until R7 the only implementation knows nothing, so autosleep never acts. Idle counts the preview's hostnames, the fixed address while current and rule hostnames leading to it, from its last start or wake at the earliest | R7 isn't in alm yet; the API only sees sleeping previews' traffic |
+| 12 | "Default off", per project or globally | `$ALM_PLUGIN_HOME/config.json`, set with `pv autosleep [--project P] AFTER\|off\|default`; a minute at least; checked every minute; MCP `autosleep` only reads | It's the user's preference, not the repository's, so not in the manifest |
+| 13 | Snapshots, maybe | Not built | Optional; left for later |
+
+alm was used only through its commands; nothing new was needed from it except R7. Known gaps: autosleep can't act until R7 ships (then: an `Activity` reading its field, and `"alm"` in `plugin.json` raised to that version); anyone who can reach a sleeping preview's address can wake it (as they could use it awake); a request that reaches the API while the preview is up but its link hasn't moved back yet gets the page for up to a minute after waking; the popup's Sleep and Wake weren't clicked in a browser (unit-tested and built only); a project named `preview` still collides with `preview.localhost` (M3 note 9).
+
 ## 10. Safety
 
 - Only touch what state says preview created: containers, volumes, images, links.
@@ -334,4 +358,4 @@ Still open:
 3. ~~E1, E1a, E2~~: done on Colima. E1a on Docker Desktop and OrbStack still to do.
 4. ~~M2~~: built and merged (shared services with the replacing override, backchannel, `public_names`, hooks with re-attach, `wire`, `route`, links in alm groups).
 5. ~~M3~~: local API, pairing and the Chrome extension, built, tested and merged (cache check done: no mixing).
-6. M4: sleep, wake, data.
+6. M4: sleep, wake and seeding built on `claude/m4-e0e224` (not merged). Autosleep waits for R7 from alm; snapshots not built.
