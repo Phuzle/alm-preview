@@ -5,7 +5,8 @@ package main
 // sleep, wake through the starting page on the preview's own hostname and on
 // the project's fixed address, the links pointing back, the API moving
 // sleeping links to its new port after a restart, and autosleep reporting
-// "unknown" while alm gives no last-request times. It runs its own API
+// alm's per-link last-use times (alm 0.13.0) putting an idle preview to sleep
+// by itself, then waking it through its hostname. It runs its own API
 // service with --no-link, on a scratch home, so the installed one is never
 // touched. Needs Docker, alm's proxy and nginx:alpine and alpine:3.
 
@@ -43,7 +44,7 @@ func startAPI(t *testing.T, h *harness) (int, func()) {
 	t.Helper()
 	os.Remove(filepath.Join(h.home, "api.json"))
 	cmd := exec.Command(h.bin, "serve-api", "--no-link")
-	cmd.Env = h.env
+	cmd.Env = append(h.env, "ALM_PREVIEW_SLEEP_EVERY=5s")
 	logf, _ := os.Create(filepath.Join(h.home, "api-"+strconv.FormatInt(time.Now().UnixNano(), 36)+".log"))
 	cmd.Stdout, cmd.Stderr = logf, logf
 	if err := cmd.Start(); err != nil {
@@ -228,7 +229,8 @@ func TestIntegrationM4(t *testing.T) {
 		t.Fatalf("fixed address after waking: %v", cur)
 	}
 
-	// --- Autosleep: off by default; with a setting, unknown times are never idle.
+	// --- Autosleep: off by default; with a setting, alm's last-use times
+	// make the running previews busy, then idle, and the API puts them to sleep.
 	var as struct {
 		Previews []preview.IdleRow `json:"previews"`
 	}
@@ -239,14 +241,42 @@ func TestIntegrationM4(t *testing.T) {
 		}
 	}
 	h.must(tmp, "autosleep", "--project", project, "1m")
-	json.Unmarshal([]byte(h.must(tmp, "autosleep", "--json")), &as)
-	for _, r := range as.Previews {
-		if r.Verdict != "unknown" {
-			t.Fatalf("without last-request times nothing is idle: %+v", r)
+	defer h.run(tmp, "", "autosleep", "--project", project, "default")
+	// alm records a relinked hostname within about 10s; until then it's unknown.
+	featRow := func() preview.IdleRow {
+		json.Unmarshal([]byte(h.must(tmp, "autosleep", "--json")), &as)
+		for _, r := range as.Previews {
+			if r.ID == featID {
+				return r
+			}
 		}
+		return preview.IdleRow{}
 	}
-	if out, err := h.tool("autosleep", nil); err != nil || !strings.Contains(out, `"unknown"`) {
+	r := featRow()
+	for i := 0; r.Verdict == "unknown" && i < 30; i++ {
+		time.Sleep(time.Second)
+		r = featRow()
+	}
+	if r.Verdict != "busy" || r.LastSeen.IsZero() {
+		t.Fatalf("just woken through its hostname, feat should be busy with a known time: %+v", r)
+	}
+	if out, err := h.tool("autosleep", nil); err != nil || !strings.Contains(out, `"busy"`) {
 		t.Fatalf("MCP autosleep: %v %s", err, out)
 	}
-	h.must(tmp, "autosleep", "--project", project, "default")
+	// Nothing touches feat's hostnames now; the API checks every 5s.
+	deadline := time.Now().Add(3 * time.Minute)
+	for rowState(t, h, tmp, featID) != "sleeping" {
+		if time.Now().After(deadline) {
+			json.Unmarshal([]byte(h.must(tmp, "autosleep", "--json")), &as)
+			t.Fatalf("feat never slept by itself: %+v", as.Previews)
+		}
+		time.Sleep(5 * time.Second)
+	}
+	if got := groupTargets(t, almBin, "pv-"+project+"-feat"); len(got) == 0 || got[0] != "port:"+strconv.Itoa(port2) {
+		t.Fatalf("feat's links after autosleep: %v, want port:%d", got, port2)
+	}
+	wakeThrough(t, featURL, featID, "hello from "+featID)
+	if s := rowState(t, h, tmp, featID); s != "running" {
+		t.Fatalf("after waking from autosleep: %s", s)
+	}
 }

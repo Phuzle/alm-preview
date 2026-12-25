@@ -2,7 +2,7 @@
 
 An alm plugin that runs one copy of a project's stack per worktree, branch or PR, gives each a readable address, and lets you switch, share and route between them from the CLI, MCP or a browser extension.
 
-**Status (25 Dec 2026):** approved by Shivam. M1 is built and merged; experiments E1, E1a and E2 ran (results in `experiments/RESULTS.md`, folded into section 7). M2 is built and merged; what changed from this plan is under "M2 as built" in section 7. M3 (local API and Chrome extension) is built, tested in Chrome for Testing and merged; what changed, and the cache check (Chrome keeps the versions apart), are under "M3 as built" in section 8. M4 (seeding, sleep and wake) is built and merged; what changed is under "M4 as built" in section 9. Autosleep waits for R7 from alm. No GitHub repo yet: ask before creating it.
+**Status (25 Dec 2026):** approved by Shivam. M1 is built and merged; experiments E1, E1a and E2 ran (results in `experiments/RESULTS.md`, folded into section 7). M2 is built and merged; what changed from this plan is under "M2 as built" in section 7. M3 (local API and Chrome extension) is built, tested in Chrome for Testing and merged; what changed, and the cache check (Chrome keeps the versions apart), are under "M3 as built" in section 8. M4 (seeding, sleep and wake) is built and merged; what changed is under "M4 as built" in section 9. Autosleep reads alm 0.13.0's per-link last use (R7) and was tested putting a preview to sleep by itself. Public at github.com/phuzle/alm-preview (MIT), released from tag v0.5.0. What's left for later is in section 14.
 
 Items marked **(proposed)** are details Claude filled in and Shivam has not specifically confirmed.
 
@@ -212,7 +212,7 @@ Also asked for, from the experiments:
 | | Ask | Why |
 |---|---|---|
 | R6 | Document the forwarded headers the proxy sends (`X-Forwarded-Proto`, `X-Forwarded-Host`, `X-Forwarded-For`, the original `Host`) and keep them stable | Keycloak and most OIDC servers depend on them |
-| R7 | An access log or a last-request time per link | M4's sleep needs to know when a preview was last used; `proxy.log` has errors only today. Not urgent |
+| R7 | An access log or a last-request time per link | M4's sleep needs to know when a preview was last used; `proxy.log` has errors only today. **Shipped in alm 0.13.0** as `lastRequest`, `openConnections` and `trackedSince` per link and rule; no access log |
 
 None of these is needed for shared services: E1 used one hostname per preview. R1–R3 serve the shared-frontend and per-tab cases; R4 matters already, since a preview makes several links one at a time and a failure halfway leaves some behind.
 
@@ -316,7 +316,7 @@ Changes from the text above, and why:
 | 12 | "Default off", per project or globally | `$ALM_PLUGIN_HOME/config.json`, set with `pv autosleep [--project P] AFTER\|off\|default`; a minute at least; checked every minute; MCP `autosleep` only reads | It's the user's preference, not the repository's, so not in the manifest |
 | 13 | Snapshots, maybe | Not built | Optional; left for later |
 
-alm was used only through its commands; nothing new was needed from it except R7. Known gaps: autosleep can't act until R7 ships. R7 as proposed for alm 0.13.0 (25 Dec 2026, names not final): `lastRequest`, `openConnections` and `trackedSince` per link and rule in `alm proxy ls --json`. The `Activity` for it reports max(`lastRequest`, `trackedSince`) per hostname, or now while `openConnections` > 0, and `"alm"` in `plugin.json` goes up to that version. Both of the ALM session's design rules already hold: a provider stays awake while any consumer exists (stricter than "while any consumer is awake", so a waking consumer never finds its provider asleep), and waking checks containers and ports, never a hostname; anyone who can reach a sleeping preview's address can wake it (as they could use it awake); a request that reaches the API while the preview is up but its link hasn't moved back yet gets the page for up to a minute after waking; the popup's Sleep and Wake weren't clicked in a browser (unit-tested and built only); a project named `preview` still collides with `preview.localhost` (M3 note 9).
+alm was used only through its commands; nothing new was needed from it except R7. R7 shipped in alm 0.13.0 (25 Dec 2026): `ProxyActivity` reads `lastRequest`, `openConnections` and `trackedSince` per link and rule from `alm proxy ls --json` and reports, per hostname, the latest of max(`lastRequest`, `trackedSince`), or now while `openConnections` > 0; it's the default, and `"alm"` in `plugin.json` is 0.13.0. The integration test now sets autosleep to a minute (the API's check every 5 s via `ALM_PREVIEW_SLEEP_EVERY`, for tests) and waits for the preview to sleep by itself, its links to move to the API, and a request to wake it. Known gaps: Both of the ALM session's design rules already hold: a provider stays awake while any consumer exists (stricter than "while any consumer is awake", so a waking consumer never finds its provider asleep), and waking checks containers and ports, never a hostname; anyone who can reach a sleeping preview's address can wake it (as they could use it awake); a request that reaches the API while the preview is up but its link hasn't moved back yet gets the page for up to a minute after waking; the popup's Sleep and Wake weren't clicked in a browser (unit-tested and built only); a project named `preview` still collides with `preview.localhost` (M3 note 9).
 
 ## 10. Safety
 
@@ -348,7 +348,7 @@ Shivam approved the plan on 24 Dec 2026. Taken as approved with it:
 
 Still open:
 
-1. Is `phuzle/alm-preview` public or private, and is it created now or once M1 works? Until then it is a local repo only.
+1. ~~Public or private?~~ Public, MIT, at github.com/phuzle/alm-preview (25 Dec 2026), after checking that no commit names a company or private codebase. Keep it that way: notes about real projects stay in `notes/*.local.md`.
 2. ~~When do the proxy asks go to the alm session?~~ R1–R6 shipped in alm 0.11.0 (24 Dec 2026): `--if-header`, `--if-cookie`, `host/path` rules, `alm proxy apply GROUP` with per-name `--take=HOST`, `alm proxy ls --group NAME --json`, and the documented forwarded headers. Set `"alm": "0.11.0"` in plugin.json when first using them. R7 goes with M4.
 
 ## 14. Order of work
@@ -358,4 +358,13 @@ Still open:
 3. ~~E1, E1a, E2~~: done on Colima. E1a on Docker Desktop and OrbStack still to do.
 4. ~~M2~~: built and merged (shared services with the replacing override, backchannel, `public_names`, hooks with re-attach, `wire`, `route`, links in alm groups).
 5. ~~M3~~: local API, pairing and the Chrome extension, built, tested and merged (cache check done: no mixing).
-6. ~~M4~~: sleep, wake and seeding built and merged. Autosleep waits for R7 from alm; snapshots not built.
+6. ~~M4~~: sleep, wake and seeding built and merged; autosleep on alm 0.13.0's last-use times (R7).
+7. ~~Release~~: public repo, CI (Linux gates pull requests; macOS runs on main and releases), GoReleaser release with the extension zip, plugin installed from the release.
+
+Left for later, on purpose:
+
+- **Snapshots** (`pv snapshot` / `pv restore`): not built.
+- **Docker Desktop and OrbStack:** only Colima was tested (E1a and the integration tests).
+- **The first real-project run:** everything was tested on `examples/`; trying a real project's stack is next (private notes in `notes/`).
+- **Linux:** built and unit-tested in CI; the integration tests and the services ran on macOS only.
+- **The extension in a store:** it's loaded unpacked from the release zip.

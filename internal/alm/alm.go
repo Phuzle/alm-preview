@@ -11,6 +11,7 @@ import (
 	"os"
 	"os/exec"
 	"strings"
+	"time"
 )
 
 // Bin is the alm to run: $ALM_BIN when alm started us, else alm on PATH.
@@ -62,6 +63,32 @@ type Route struct {
 	Status string `json:"status"`
 	Addr   string `json:"addr"`
 	Rules  []Rule `json:"rules,omitempty"`
+	Use
+}
+
+// Use is when a link or rule was last used (alm 0.13.0, "When a link was
+// last used" in alm's README). TrackedSince is zero when unknown: the proxy
+// isn't running, is older, or hasn't recorded the entry yet.
+type Use struct {
+	LastRequest     time.Time `json:"lastRequest,omitzero"`
+	OpenConnections int       `json:"openConnections,omitempty"`
+	TrackedSince    time.Time `json:"trackedSince,omitzero"`
+}
+
+// Active is when u was last in use: now while it has open connections,
+// otherwise the later of its last request and when counting began. ok is
+// false when unknown.
+func (u Use) Active(now time.Time) (t time.Time, ok bool) {
+	if u.TrackedSince.IsZero() {
+		return time.Time{}, false
+	}
+	if u.OpenConnections > 0 {
+		return now, true
+	}
+	if u.LastRequest.After(u.TrackedSince) {
+		return u.LastRequest, true
+	}
+	return u.TrackedSince, true
 }
 
 // Match is a header or cookie condition of a rule.
@@ -79,6 +106,7 @@ type Rule struct {
 	Target string `json:"target"`
 	Group  string `json:"group,omitempty"`
 	Status string `json:"status,omitempty"`
+	Use
 }
 
 // Entry is one line of a group for `alm proxy apply`: a link when it has no
@@ -187,6 +215,33 @@ func Routes(ctx context.Context) (map[string]Route, error) {
 		m[r.Host] = r
 	}
 	return m, nil
+}
+
+// LastUsed maps each hostname to when it was last in use, across its link
+// and its rules (see Use.Active). Hostnames with no known time are left out.
+func LastUsed(ctx context.Context, now time.Time) (map[string]time.Time, error) {
+	rs, err := Routes(ctx)
+	if err != nil {
+		return nil, err
+	}
+	return LastUsedOf(rs, now), nil
+}
+
+// LastUsedOf is LastUsed over routes already read.
+func LastUsedOf(rs map[string]Route, now time.Time) map[string]time.Time {
+	out := map[string]time.Time{}
+	for host, r := range rs {
+		uses := []Use{r.Use}
+		for _, rl := range r.Rules {
+			uses = append(uses, rl.Use)
+		}
+		for _, u := range uses {
+			if t, ok := u.Active(now); ok && t.After(out[host]) {
+				out[host] = t
+			}
+		}
+	}
+	return out
 }
 
 // LinkContainer points host at a container's port. alm finds the published

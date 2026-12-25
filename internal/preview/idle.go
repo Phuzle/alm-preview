@@ -9,6 +9,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/phuzle/alm-preview/internal/alm"
 	"github.com/phuzle/alm-preview/internal/state"
 	"github.com/phuzle/alm-preview/internal/store"
 )
@@ -16,18 +17,18 @@ import (
 // Previews idle for a while are put to sleep by the API service. It's off
 // unless configured, globally or per project, in ALM_PLUGIN_HOME/config.json
 // (`pv autosleep`). Idle is judged from when each hostname last got a
-// request through alm's proxy (R7); a preview whose times are unknown is
-// never idle.
+// request through alm's proxy (alm 0.13.0); a preview whose times are
+// unknown is never idle.
 
 // Activity says when hostnames last got a request through alm's proxy.
 //
-// An implementation over alm's R7 (proposed, not shipped) should report, per
-// hostname, the latest of its last request and when counting began for its
-// current target, and now while it has open connections (so a never-opened
-// preview can still go idle, and an open WebSocket keeps it busy); with
-// several links on one hostname, the latest. Nothing here health-checks
-// through a hostname, which would count as use: waking checks containers and
-// their published ports.
+// ProxyActivity reads alm's per-link times (R7, alm 0.13.0): per hostname,
+// the latest across its link and rules of: now while a connection is open,
+// otherwise the later of the last request and when counting began for the
+// current target. So a never-opened preview can still go idle, an open
+// WebSocket keeps it busy, and relinking a hostname starts it afresh.
+// Nothing here health-checks through a hostname, which would count as use:
+// waking checks containers and their published ports.
 type Activity interface {
 	// LastRequest maps hostnames to their last request. A hostname left out
 	// is unknown, and unknown is never idle.
@@ -36,16 +37,23 @@ type Activity interface {
 	Name() string
 }
 
-// NoActivity knows nothing: until alm reports last-request times (R7),
-// nothing is ever idle.
+// NoActivity knows nothing, so nothing is ever idle.
 type NoActivity struct{}
 
 func (NoActivity) LastRequest(context.Context) (map[string]time.Time, error) { return nil, nil }
-func (NoActivity) Name() string                                              { return "none (alm doesn't report last-request times yet)" }
+func (NoActivity) Name() string                                              { return "none" }
+
+// ProxyActivity reads last-use times from `alm proxy ls --json`.
+type ProxyActivity struct{}
+
+func (ProxyActivity) LastRequest(ctx context.Context) (map[string]time.Time, error) {
+	return alm.LastUsed(ctx, time.Now())
+}
+func (ProxyActivity) Name() string { return "alm proxy (per-link last use)" }
 
 // DefaultActivity is where the CLI and the API service read last-request
 // times from.
-func DefaultActivity() Activity { return NoActivity{} }
+func DefaultActivity() Activity { return ProxyActivity{} }
 
 // Config is ALM_PLUGIN_HOME/config.json.
 type Config struct {

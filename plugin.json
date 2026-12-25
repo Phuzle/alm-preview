@@ -1,10 +1,10 @@
 {
   "api": 1,
   "name": "preview",
-  "version": "0.4.0",
+  "version": "0.5.0",
   "summary": "One copy of a project's stack per worktree, with .localhost addresses",
   "homepage": "https://github.com/phuzle/alm-preview",
-  "alm": "0.11.0",
+  "alm": "0.13.0",
   "os": [
     "darwin",
     "linux"

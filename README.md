@@ -23,15 +23,19 @@ alm pv down --volumes
 
 ## Install
 
-From a release (once there is one): `alm plugins install github.com/phuzle/alm-preview`.
+From the latest release:
 
-From this folder, so edits count after each build:
+```sh
+alm plugins install github.com/phuzle/alm-preview
+```
+
+Or from a clone, so edits count after each build:
 
 ```sh
 make link        # go build -o alm-preview . && alm plugins install ./ --link
 ```
 
-Needs alm 0.11.0 or later with its proxy set up (`alm proxy setup`), Docker
+Needs alm 0.13.0 or later with its proxy set up (`alm proxy setup`), Docker
 and `docker compose`. Shared services need Compose 2.24 or later
 (`alm pv doctor` checks).
 
@@ -273,8 +277,12 @@ preview. Each is one `alm proxy apply` of the preview's and project's groups.
   every minute. Idle means no request on any of the preview's hostnames (and
   the fixed address while it's current, and hostnames of rules leading to it)
   for that long, counted from its last start or wake at the earliest. The
-  times come from alm's proxy; **alm doesn't report them yet** (asked for as
-  R7), and an unknown time is never idle, so for now nothing sleeps by itself.
+  times come from alm's proxy (`alm proxy ls --json`, alm 0.13.0): an open
+  connection, such as a dev server's live-reload WebSocket, keeps a preview
+  busy, and a preview nobody opened counts from when its link was made. A
+  time alm doesn't know yet (a link made in the last ~10 seconds, or an older
+  proxy) is never idle. Health checks go to containers, not hostnames, so
+  they don't count as use.
   Providers with consumers and wire targets are kept awake.
 
 ## Proxy groups
@@ -353,15 +361,16 @@ port, and links itself as `https://preview.localhost` in the alm group
 previews' hostnames with the starting page and runs autosleep. Its log is
 `~/.config/alm/plugins/preview/logs/api.log`.
 
-The Chrome extension in [extension/](extension) talks to it. To install it
-unpacked:
+The Chrome extension in [extension/](extension) talks to it. Each release has
+it built as `alm-preview-extension.zip`: unzip it and load that folder. Or
+build it from a clone:
 
 ```sh
 make extension     # npm install, typecheck, tests, build into extension/dist
 ```
 
 Then open `chrome://extensions`, turn on Developer mode, click Load unpacked
-and choose `extension/dist`. Its ID is always
+and choose the unzipped folder or `extension/dist`. Its ID is always
 `ocibkcmekoflmdfahcmmldnhlhpbpejn` (fixed by the key in the manifest), and the
 API accepts requests only from that origin. To allow another one, such as a
 build with a different key, set `ALM_PREVIEW_ORIGINS` (comma-separated

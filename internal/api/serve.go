@@ -57,8 +57,8 @@ type ServeOptions struct {
 	Addr   string // default 127.0.0.1:0, a free port
 	NoLink bool   // don't link preview.localhost (tests)
 	Log    io.Writer
-	// Activity gives last-request times for autosleep; nil knows nothing,
-	// so nothing sleeps by itself.
+	// Activity gives last-request times for autosleep; nil means alm's
+	// proxy (preview.DefaultActivity).
 	Activity preview.Activity
 }
 
@@ -135,6 +135,10 @@ func Serve(ctx context.Context, home, version string, o ServeOptions) error {
 			logf("relinking a sleeping preview: %s", w)
 		}
 	}()
+	// ALM_PREVIEW_SLEEP_EVERY shortens the idle check's interval, for tests.
+	if d, err := time.ParseDuration(os.Getenv("ALM_PREVIEW_SLEEP_EVERY")); err == nil && d > 0 {
+		SleepEvery = d
+	}
 	go s.sleepLoop(ctx, logf)
 	logf("autosleep: last-request times from %s", act.Name())
 	select {
