@@ -54,7 +54,7 @@ func shopState() *state.State {
 
 func TestPreviewEntriesSkipShared(t *testing.T) {
 	st := shopState()
-	es, err := previewEntries(st.Previews["shop/checkout"])
+	es, err := previewEntries(st.Previews["shop/checkout"], 0)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -73,7 +73,7 @@ func TestPreviewEntriesSkipShared(t *testing.T) {
 
 func TestProjectEntries(t *testing.T) {
 	st := shopState()
-	es, warn := ProjectEntries(st, "shop")
+	es, warn := ProjectEntries(st, "shop", 0)
 	b, _ := json.Marshal(alm.GroupFile{Links: es})
 	got := string(b)
 	want := `{"links":[` +
@@ -89,7 +89,7 @@ func TestProjectEntries(t *testing.T) {
 
 	// The current preview down: no fixed address, so rules on it wait too.
 	st.Previews["shop/checkout"].Status = "down"
-	es, warn = ProjectEntries(st, "shop")
+	es, warn = ProjectEntries(st, "shop", 0)
 	if len(es) != 0 || len(warn) != 3 {
 		t.Errorf("with checkout down: %+v %v", es, warn)
 	}

@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"github.com/phuzle/alm-preview/internal/alm"
+	"github.com/phuzle/alm-preview/internal/preview"
 	"github.com/phuzle/alm-preview/internal/store"
 )
 
@@ -56,6 +57,9 @@ type ServeOptions struct {
 	Addr   string // default 127.0.0.1:0, a free port
 	NoLink bool   // don't link preview.localhost (tests)
 	Log    io.Writer
+	// Activity gives last-request times for autosleep; nil knows nothing,
+	// so nothing sleeps by itself.
+	Activity preview.Activity
 }
 
 // Origins are the allowed origins: the extension's, plus any in
@@ -90,7 +94,11 @@ func Serve(ctx context.Context, home, version string, o ServeOptions) error {
 		return err
 	}
 	port := ln.Addr().(*net.TCPAddr).Port
-	s := New(Envs{Home: home}, home, Origins(), version)
+	act := o.Activity
+	if act == nil {
+		act = preview.DefaultActivity()
+	}
+	s := New(Envs{Home: home, WakePort: port, Activity: act}, home, Origins(), version)
 	s.Port = port
 	defer s.Close()
 	srv := &http.Server{Handler: s.Handler(), ReadHeaderTimeout: 10 * time.Second}
@@ -119,6 +127,16 @@ func Serve(ctx context.Context, home, version string, o ServeOptions) error {
 
 	errc := make(chan error, 1)
 	go func() { errc <- srv.Serve(ln) }()
+	// Sleeping previews' links name the port of the last run: move them here.
+	go func() {
+		rctx, cancel := context.WithTimeout(ctx, 2*time.Minute)
+		defer cancel()
+		for _, w := range (Envs{Home: home, WakePort: port}).Rewake(rctx) {
+			logf("relinking a sleeping preview: %s", w)
+		}
+	}()
+	go s.sleepLoop(ctx, logf)
+	logf("autosleep: last-request times from %s", act.Name())
 	select {
 	case <-ctx.Done():
 	case err = <-errc:

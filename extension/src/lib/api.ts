@@ -87,7 +87,7 @@ export class Api {
   logs(id: string, tail = 40) {
     return this.call<{ text: string }>("GET", `/api/previews/${id}/logs?tail=${tail}`);
   }
-  action(id: string, action: "start" | "stop" | "use") {
+  action(id: string, action: "start" | "stop" | "use" | "sleep" | "wake") {
     return this.call<{ message: string }>("POST", `/api/previews/${id}/${action}`);
   }
   down(id: string, volumes: boolean, token?: string) {

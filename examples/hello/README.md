@@ -14,3 +14,13 @@ alm pv down --volumes
 
 The slug is the worktree's folder name, so every worktree of this repository
 gets its own copy.
+
+The `hits` volume is marked copyable, and `web` serves `/data.txt` from it,
+so seeding can be tried by hand:
+
+```sh
+docker exec pv-hello-main-web-1 sh -c 'echo hi > /var/log/hello/data.txt'
+alm pv up --data-from hello/main --stop-source   # in another worktree
+curl https://<slug>.hello.localhost/data.txt     # hi
+alm pv sleep hello/<slug>                        # opening its address wakes it
+```

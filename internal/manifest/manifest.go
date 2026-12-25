@@ -47,6 +47,11 @@ type Manifest struct {
 	// get it set to alm's CA mounted in the container.
 	CAEnv string `yaml:"ca_env,omitempty"`
 
+	// Volumes are per-volume options, by compose volume key (the name under
+	// the compose file's top-level volumes:). copy: true lets
+	// `pv up --data-from` seed it from another preview of the project.
+	Volumes map[string]*Volume `yaml:"volumes,omitempty"`
+
 	Path     string `yaml:"-"` // the file it was read from
 	Source   string `yaml:"-"` // "repo" or "local"
 	Root     string `yaml:"-"` // the folder paths are relative to: the one holding .alm/
@@ -101,6 +106,23 @@ type Service struct {
 	// Upstreams name the env var that points this service at another one:
 	// upstream → VAR. `pv wire` sets VAR to another preview's service.
 	Upstreams map[string]string `yaml:"upstreams,omitempty"`
+}
+
+// Volume is a compose volume's preview options.
+type Volume struct {
+	Copy bool `yaml:"copy,omitempty"` // `pv up --data-from` may copy it
+}
+
+// CopyableVolumes are the compose volume keys marked copy: true, sorted.
+func (m *Manifest) CopyableVolumes() []string {
+	var out []string
+	for k, v := range m.Volumes {
+		if v != nil && v.Copy {
+			out = append(out, k)
+		}
+	}
+	sort.Strings(out)
+	return out
 }
 
 // HookNames are the hooks a manifest may have.
@@ -251,6 +273,14 @@ func (m *Manifest) Validate() error {
 			add("hooks.%s is a shell command (a string)", k)
 		}
 	}
+	for k, v := range m.Volumes {
+		if !volumeKeyRe(k) {
+			add("volumes.%s: give the compose volume's key (letters, digits, '.', '_' and '-')", k)
+		}
+		if v == nil {
+			add("volumes.%s is empty (give copy: true)", k)
+		}
+	}
 	if len(public) > 1 {
 		add("only one service can be public: %s are", strings.Join(public, ", "))
 	}
@@ -258,6 +288,20 @@ func (m *Manifest) Validate() error {
 		return errors.New(strings.Join(errs, "\n  "))
 	}
 	return nil
+}
+
+// volumeKeyRe matches compose's volume keys: [a-zA-Z0-9][a-zA-Z0-9_.-]*.
+func volumeKeyRe(k string) bool {
+	if k == "" {
+		return false
+	}
+	for i, r := range k {
+		alnum := r >= 'a' && r <= 'z' || r >= 'A' && r <= 'Z' || r >= '0' && r <= '9'
+		if !alnum && (i == 0 || !strings.ContainsRune("_.-", r)) {
+			return false
+		}
+	}
+	return true
 }
 
 // ServiceNames are the services, sorted.
@@ -282,7 +326,8 @@ func (m *Manifest) Public() string {
 
 // TrustHash is the hash approval is stored under: everything in the manifest
 // that decides what code runs and with which environment (start, isolate,
-// env, hooks). Services and match only pick ports and names.
+// env, hooks, and which volumes may be filled with another preview's data).
+// Services and match only pick ports and names.
 func (m *Manifest) TrustHash() string {
 	b, _ := json.Marshal(m.TrustedPart())
 	sum := sha256.Sum256(b)
@@ -297,6 +342,10 @@ func (m *Manifest) TrustedPart() map[string]any {
 	}
 	if len(m.Hooks) > 0 {
 		part["hooks"] = m.Hooks
+	}
+	// Only when set, so manifests approved before M4 keep their hash.
+	if c := m.CopyableVolumes(); len(c) > 0 {
+		part["copy_volumes"] = c
 	}
 	return part
 }

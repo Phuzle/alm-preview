@@ -36,6 +36,10 @@ type toolArgs struct {
 	Cookie    string            `json:"cookie"`
 	Current   bool              `json:"current"`
 	Rules     []string          `json:"rules"`
+
+	DataFrom   string `json:"data_from"`   // up: seed copyable volumes from this preview
+	StopSource bool   `json:"stop_source"` // up: stop a running data_from for the copy
+	LiveCopy   bool   `json:"live_copy"`   // up: copy from a running data_from anyway
 }
 
 // tool answers `alm-preview __tool TOOL` with JSON arguments on stdin.
@@ -125,7 +129,11 @@ func runTool(name string, a toolArgs) (string, error) {
 			}
 			shares = append(shares, sf)
 		}
-		res, err := e.Up(ctx, a.Dir, preview.UpOptions{Name: a.Name, NoBuild: a.NoBuild, Profiles: a.Profiles, Share: shares, Unshare: a.Unshare})
+		mode, err := sourceMode(a.StopSource, a.LiveCopy, a.DataFrom)
+		if err != nil {
+			return "", err
+		}
+		res, err := e.Up(ctx, a.Dir, preview.UpOptions{Name: a.Name, NoBuild: a.NoBuild, Profiles: a.Profiles, Share: shares, Unshare: a.Unshare, DataFrom: a.DataFrom, SourceMode: mode})
 		return asJSON(res, err)
 	case "share_ls":
 		return asJSON(e.ShareList(ctx, a.Project))
@@ -159,6 +167,18 @@ func runTool(name string, a toolArgs) (string, error) {
 			return "", err
 		}
 		return e.Start(ctx, a.ID)
+	case "sleep", "wake":
+		if err := needID(); err != nil {
+			return "", err
+		}
+		if name == "sleep" {
+			return e.Sleep(ctx, a.ID)
+		}
+		return e.Wake(ctx, a.ID)
+	case "autosleep":
+		act := preview.DefaultActivity()
+		cfg, rows, err := e.AutosleepStatus(ctx, act)
+		return asJSON(map[string]any{"config": cfg, "activity": act.Name(), "previews": rows}, err)
 	case "down":
 		if err := needID(); err != nil {
 			return "", err

@@ -331,8 +331,9 @@ function previewCard(r: Row): Node {
   const st = health(r.state);
   const down = r.state.startsWith("down");
   const stopped = st === "off";
+  const sleeping = r.state.startsWith("sleeping");
   const btn = (label: string, onclick: () => void, extra: Record<string, any> = {}) =>
-    h("button", { onclick, disabled: busy || extra.disabled, class: extra.class }, label);
+    h("button", { onclick, disabled: busy || extra.disabled, class: extra.class, title: extra.title }, label);
 
   const actions = h(
     "div",
@@ -340,8 +341,10 @@ function previewCard(r: Row): Node {
     url ? btn("Open", () => chrome.tabs.create({ url })) : null,
     url ? btn("Copy URL", () => copy(r.id, url)) : null,
     !r.current && !down ? btn("Use", () => run(r.id, () => api.action(r.id, "use").then((x) => x.message))) : null,
+    !down && !stopped && !sleeping ? btn("Sleep", () => run(r.id, () => api.action(r.id, "sleep").then((x) => x.message)), { title: "Stop it; opening its address starts it again" }) : null,
     !down && !stopped ? btn("Stop", () => run(r.id, () => api.action(r.id, "stop").then((x) => x.message))) : null,
-    !down && stopped ? btn("Start", () => run(r.id, () => api.action(r.id, "start").then((x) => x.message))) : null,
+    sleeping ? btn("Wake", () => run(r.id, () => api.action(r.id, "wake").then((x) => x.message))) : null,
+    !down && stopped && !sleeping ? btn("Start", () => run(r.id, () => api.action(r.id, "start").then((x) => x.message))) : null,
     btn(ui.logs.has(r.id) ? "Hide logs" : "Logs", () => toggleLogs(r.id)),
     btn("Remove…", () => {
       ui.confirm.has(r.id) ? ui.confirm.delete(r.id) : ui.confirm.set(r.id, { volumes: down });

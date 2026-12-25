@@ -65,12 +65,20 @@ type Server struct {
 	Port    int // the port it listens on, for the Host check
 
 	events *hub
+	waker  *waker
 }
 
 // New makes a server.
 func New(b Backend, home string, origins []string, version string) *Server {
 	s := &Server{Backend: b, Pairing: pairing.Store{Home: home}, Origins: origins, Version: version}
 	s.events = newHub(s.snapshot)
+	if sl, ok := b.(Sleeper); ok {
+		s.waker = newWaker(func(id string) (string, error) {
+			ctx, cancel := context.WithTimeout(context.Background(), ActionTimeout)
+			defer cancel()
+			return sl.Wake(ctx, id)
+		}, s.events.poke)
+	}
 	return s
 }
 
@@ -101,6 +109,10 @@ func (s *Server) Handler() http.Handler {
 func (s *Server) guard(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if !s.hostOK(r.Host) {
+			// A sleeping preview's hostname is linked here (M4).
+			if s.serveWake(w, r) {
+				return
+			}
 			fail(w, http.StatusForbidden, errors.New("wrong Host: use https://"+Hostname))
 			return
 		}
@@ -290,6 +302,17 @@ func (s *Server) action(w http.ResponseWriter, r *http.Request) {
 		msg, err = s.Backend.Stop(ctx, id)
 	case "use":
 		msg, err = s.Backend.Use(ctx, id)
+	case "sleep", "wake":
+		sl, ok := s.Backend.(Sleeper)
+		if !ok {
+			fail(w, http.StatusNotFound, fmt.Errorf("unknown action %q", r.PathValue("action")))
+			return
+		}
+		if r.PathValue("action") == "sleep" {
+			msg, err = sl.Sleep(ctx, id)
+		} else {
+			msg, err = sl.Wake(ctx, id)
+		}
 	case "down":
 		var in struct {
 			Volumes bool   `json:"volumes"`
@@ -405,6 +428,8 @@ func statusOf(err error) int {
 		return http.StatusNotFound
 	case errors.Is(err, preview.ErrUntrusted):
 		return http.StatusConflict
+	case errors.Is(err, preview.ErrNoWaker):
+		return http.StatusServiceUnavailable
 	}
 	return http.StatusInternalServerError
 }

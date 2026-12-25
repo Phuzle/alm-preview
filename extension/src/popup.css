@@ -70,6 +70,7 @@ h2 {
 .dot.warn { background: #9a6700; }
 .dot.bad { background: #cf222e; }
 .dot.off { background: #8c959f; }
+.dot.sleep { background: #0969da; }
 .tag {
   font-size: 10px;
   border: 1px solid var(--line);

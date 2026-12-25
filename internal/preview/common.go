@@ -26,6 +26,9 @@ type Env struct {
 	// Confirm asks the user a yes/no question. Nil means no one can answer
 	// (MCP, no terminal): anything that needs a yes is refused.
 	Confirm func(question string) bool
+	// WakePort is the API service's port, when it is the caller; others
+	// read it from api.json.
+	WakePort int
 }
 
 // NewEnv reads ALM_PLUGIN_HOME.

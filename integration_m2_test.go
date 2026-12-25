@@ -228,6 +228,7 @@ func wsFirst(host string, hdr map[string]string) (string, error) {
 
 type groupEntry struct {
 	Host   string `json:"host"`
+	Source string `json:"source"`
 	Target string `json:"target"`
 	Group  string `json:"group"`
 	Rules  []struct {

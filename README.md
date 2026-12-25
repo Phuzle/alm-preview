@@ -4,7 +4,9 @@ An [alm](https://github.com/phuzle/alm) plugin that runs one copy of a
 project's Docker Compose stack per worktree, each with its own readable
 `.localhost` addresses. Previews can share heavy services (one Keycloak for
 all of them), and a frontend can be wired or routed to another preview's
-backend. See [PLAN.md](PLAN.md) for the design; this is milestone M3.
+backend. A new preview can start with a copy of another's data, and previews
+can sleep and wake on the first request. See [PLAN.md](PLAN.md) for the
+design; this is milestone M4.
 
 ```sh
 cd ~/src/shop-checkout        # a worktree of a repo with .alm/preview.yml
@@ -14,6 +16,8 @@ alm pv use shop/checkout      # https://shop.localhost shows this preview
 alm pv up --share keycloak=sso/main          # use sso/main's Keycloak instead of its own
 alm pv route shop/checkout --header 'X-Preview: b' --to shop/b   # live, no restart
 alm pv wire shop/checkout web --api shop/payments                # restart web with another api
+alm pv up --data-from shop/main --stop-source  # start with a copy of main's database
+alm pv sleep shop/checkout    # stopped; opening its address starts it again
 alm pv down --volumes
 ```
 
@@ -64,10 +68,11 @@ URL (CORS origins, redirect URIs) should use `{{url.SERVICE}}`. Templates:
 differs) and `http_check` (a path polled until it answers below 500).
 
 Keys for M2 are in [Shared services](#shared-services) and
-[Wiring and routing](#wiring-and-routing).
+[Wiring and routing](#wiring-and-routing); `volumes:` is in
+[Seeding data](#seeding-data).
 
 **Trust.** The first `up` of a manifest, and any `up` after its `start`,
-`isolate`, `env` or `hooks` change, shows those parts and asks. Approvals are
+`isolate`, `env`, `hooks` or copyable volumes change, shows those parts and asks. Approvals are
 kept by hash in `$ALM_PLUGIN_HOME/trust.json`. Without a terminal (MCP) an
 untrusted manifest is refused; `alm pv trust DIR` approves it from a terminal.
 
@@ -199,6 +204,79 @@ WebSockets follow the rules. Rules on one hostname share its cookies and
 storage, whichever preview answers. Taking a preview down removes rules on or
 to it.
 
+## Seeding data
+
+`up --data-from ID` starts a new preview with a copy of another preview's
+data. Only volumes the manifest marks copyable are copied, by their key under
+the compose file's top-level `volumes:`:
+
+```yaml
+volumes:
+  pgdata: {copy: true}
+```
+
+```sh
+alm pv up --data-from shop/main                  # refused if shop/main is running
+alm pv up --data-from main --stop-source         # stop it for the copy, start it again
+alm pv up --data-from main --live-copy           # copy while it runs
+```
+
+- Preview runs `docker compose up --no-start`, so compose creates the new
+  volumes itself, copies each one with a throwaway container (`alpine:3`,
+  `cp -a`, the source mounted read-only, no network), then starts as usual.
+- Only into volumes this `up` creates: if the preview already has one of them
+  (a later `up`, or a `down` that kept data) it's refused; `down --volumes`
+  first. Only between previews of the same project, and only with
+  `start.compose` (not `start.command`).
+- **A running source is refused** unless you choose: copying a database's
+  files while it writes can give a copy it can't read. `--stop-source` stops
+  the source's containers for the copy and starts them again (consistent, a
+  short outage); `--live-copy` copies anyway (no outage, maybe inconsistent).
+  A stopped or sleeping source needs neither. The output says which it was.
+- A copyable volume the source doesn't have starts empty, with a note.
+- Over MCP: `up` with `data_from` and `stop_source` or `live_copy`. The local
+  API has no `up`, so not there.
+
+## Sleep and wake
+
+```sh
+alm pv sleep [ID]              # stop it; its addresses now wake it
+alm pv wake [ID]               # or just open one of its addresses
+alm pv autosleep 4h            # previews idle for four hours sleep (off by default)
+alm pv autosleep --project shop 30m | off | default
+alm pv autosleep               # the settings and each preview's verdict
+```
+
+A sleeping preview's containers are stopped and its hostnames point at
+preview's own API service (the plugin's service, below), and so do the
+project's fixed address and `route` rules that lead to it. A request there
+gets a "starting…" page (503, `Retry-After`, reloading every two seconds;
+plain text for requests that don't ask for HTML) while the API starts the
+preview, waits until its containers are healthy and its ports take
+connections, and points the links back; the page's next reload reaches the
+preview. Each is one `alm proxy apply` of the preview's and project's groups.
+`pv ls`, the API and the extension show `sleeping`.
+
+- Sleep needs the API service running, or nothing would wake the preview; use
+  `stop` then. It's refused for a preview whose shared services others use,
+  or that others are wired to: their traffic goes over Docker's network and
+  would never wake it.
+- `start` of a sleeping preview wakes it; `stop` of one leaves it stopped and
+  points its links back at its containers; `up` and `down` work as usual.
+- The API's port changes when it restarts, so on start it points sleeping
+  previews' links at its new port.
+- Waking runs no repo code, but it's refused for a manifest that changed
+  since it was approved, like `start`. Anyone who can open the preview's
+  address can wake it, as they could use it awake.
+- **Autosleep** is off unless set, globally or per project, in
+  `$ALM_PLUGIN_HOME/config.json` (via `pv autosleep`). The API service checks
+  every minute. Idle means no request on any of the preview's hostnames (and
+  the fixed address while it's current, and hostnames of rules leading to it)
+  for that long, counted from its last start or wake at the earliest. The
+  times come from alm's proxy; **alm doesn't report them yet** (asked for as
+  R7), and an unknown time is never idle, so for now nothing sleeps by itself.
+  Providers with consumers and wire targets are kept awake.
+
 ## Proxy groups
 
 Links are made through alm's groups (alm 0.11.0), so each change is one
@@ -220,12 +298,15 @@ no longer has (a rule removed by hand); `up` or `use` puts it back.
 ```
 init [DIR] [--local] [--name N] [--compose F] [--force]
 up [DIR] [--name S] [--no-build] [--profile P] [--share SERVICE=ID[.SERVICE]] [--unshare SERVICE]
+   [--data-from ID [--stop-source | --live-copy]]
 ls [--project P] [--json] [--no-memory]
 status [ID] [--json]
 use ID
 open [ID [SERVICE]] [--print]
 logs [ID [SERVICE]] [-f] [--tail N]
 stop [ID] | start [ID]
+sleep [ID] | wake [ID]
+autosleep [--project P] [AFTER|off|default] [--json]
 down [ID] [--volumes] [--yes]
 gc [--yes]
 doctor [DIR] [--json]
@@ -258,9 +339,9 @@ alm serves them as `alm_preview_TOOL`:
 
 | Tool | Access |
 |---|---|
-| `ls`, `status`, `logs`, `doctor`, `share_ls`, `routes` | read |
+| `ls`, `status`, `logs`, `doctor`, `share_ls`, `routes`, `autosleep` | read |
 | `use`, `route`, `unroute` | write (proxy changes only) |
-| `up` (with `share`, `unshare`), `stop`, `start`, `wire` | run (refused for an untrusted manifest) |
+| `up` (with `share`, `unshare`, `data_from`), `stop`, `start`, `sleep`, `wake`, `wire` | run (refused for an untrusted manifest) |
 | `down`, `gc` | run. With data: the first call deletes nothing and returns the list and a token; a second call with that token deletes exactly that list |
 
 ## Browser extension
@@ -268,7 +349,8 @@ alm serves them as `alm_preview_TOOL`:
 The plugin has a service, `alm-preview serve-api`, which alm runs under
 launchd once the plugin is installed. It listens on 127.0.0.1 only, at a free
 port, and links itself as `https://preview.localhost` in the alm group
-`preview-api` (removed again when it stops). Its log is
+`preview-api` (removed again when it stops). It also answers sleeping
+previews' hostnames with the starting page and runs autosleep. Its log is
 `~/.config/alm/plugins/preview/logs/api.log`.
 
 The Chrome extension in [extension/](extension) talks to it. To install it
@@ -296,7 +378,8 @@ tool for it.
 What it does:
 
 - **Popup:** projects and previews with branch, commit, health and memory;
-  open, copy URL, use, stop, start, last log lines, and remove. Remove first
+  open, copy URL, use, sleep, stop, start or wake, last log lines, and
+  remove. A sleeping preview has a blue dot. Remove first
   shows the exact list of what goes (the same as `pv down`), then deletes only
   that list.
 - **Badge:** the toolbar shows which preview the current tab is on, from its
@@ -314,12 +397,12 @@ What it does:
 
 ```sh
 make test          # unit tests
-make integration   # examples/hello and testdata/route in Docker: links, groups, use, route, wire
+make integration   # examples/hello and testdata/route in Docker: links, groups, use, route, wire, seeding, sleep and wake
 make extension     # the extension's typecheck, unit tests and build
 ALM_PREVIEW_KEYCLOAK=1 make integration   # also examples/shared-keycloak (about five minutes)
 ```
 
-The integration tests need Docker, alm's proxy, `nginx:alpine` and
+The integration tests need Docker, alm's proxy, `nginx:alpine`, `alpine:3` and
 `node:22-alpine` (and `quay.io/keycloak/keycloak:26.4`, `curl` and `jq` for
 the Keycloak one). It works
 under `.test-tmp/` in the repository because Docker VMs such as Colima share

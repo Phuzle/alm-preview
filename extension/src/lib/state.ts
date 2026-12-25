@@ -80,13 +80,14 @@ export function findRow(snap: Snapshot | undefined, id: string): Row | undefined
   return snap?.previews.find((r) => r.id === id);
 }
 
-export type Health = "ok" | "warn" | "off" | "bad";
+export type Health = "ok" | "warn" | "bad" | "off" | "sleep";
 
 /** health turns `pv ls`'s state word into a colour class. */
 export function health(state: string): Health {
   if (state === "running") return "ok";
   if (state.startsWith("unhealthy") || state.startsWith("failed")) return "bad";
-  if (state.startsWith("partial") || state.startsWith("starting")) return "warn";
+  if (state.startsWith("partial") || state.startsWith("starting") || state === "sleeping (waking)") return "warn";
+  if (state === "sleeping") return "sleep";
   return "off";
 }
 
@@ -95,6 +96,7 @@ export const healthColor: Record<Health, string> = {
   warn: "#9a6700",
   bad: "#cf222e",
   off: "#6e7781",
+  sleep: "#0969da",
 };
 
 export const overrideColor = "#8250df";

@@ -82,6 +82,11 @@ func stateWord(p *state.Preview, cs []dock.Container) string {
 		return p.Status + ", " + summarise(cs)
 	case "down":
 		return "down (data kept)"
+	case Sleeping:
+		if summarise(cs) == "running" {
+			return "sleeping (waking)"
+		}
+		return "sleeping"
 	}
 	return summarise(cs)
 }
@@ -216,7 +221,7 @@ func (e *Env) Status(ctx context.Context, key string) (*Status, error) {
 func (e *Env) checkGroups(ctx context.Context, st *state.State, p *state.Preview) ([]GroupCheck, []state.Rule) {
 	var checks []GroupCheck
 	if p.Group != "" && p.Status != "down" {
-		want, err := previewEntries(p)
+		want, err := previewEntries(p, e.wakePort())
 		if err == nil {
 			rs, err := alm.Group(ctx, p.Group)
 			if err == nil {
@@ -237,7 +242,7 @@ func (e *Env) checkGroups(ctx context.Context, st *state.State, p *state.Preview
 	if pr.Group == "" {
 		return checks, mine
 	}
-	want, _ := ProjectEntries(st, p.Project)
+	want, _ := ProjectEntries(st, p.Project, e.wakePort())
 	rs, err := alm.Group(ctx, pr.Group)
 	if err != nil {
 		return checks, mine
@@ -397,6 +402,9 @@ func (e *Env) Stop(ctx context.Context, key string) (string, error) {
 
 // Start starts a stopped preview's containers again.
 func (e *Env) Start(ctx context.Context, key string) (string, error) {
+	if p, _, err := e.Lookup(key); err == nil && p.Status == Sleeping {
+		return e.Wake(ctx, key)
+	}
 	msg, err := e.stopStart(ctx, key, "start", "up")
 	if err != nil {
 		return msg, err
@@ -438,5 +446,10 @@ func (e *Env) stopStart(ctx context.Context, key, verb, status string) (string, 
 		}
 		return nil
 	})
-	return fmt.Sprintf("%s %s", p.ID, map[string]string{"stop": "stopped", "start": "started"}[verb]), err
+	msg := fmt.Sprintf("%s %s", p.ID, map[string]string{"stop": "stopped", "start": "started"}[verb])
+	if err == nil && p.Status == Sleeping {
+		// Stopping a sleeping preview: its hostnames stop waking it.
+		msg += e.relink(ctx, p)
+	}
+	return msg, err
 }

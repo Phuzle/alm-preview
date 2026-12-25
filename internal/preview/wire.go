@@ -418,11 +418,14 @@ func (e *Env) RouteList(ctx context.Context, project string) ([]RuleRow, error) 
 				}
 			}
 		}
-		_, warn := ProjectEntries(st, name)
+		_, warn := ProjectEntries(st, name, 0)
 		for _, r := range pr.Rules {
 			row := RuleRow{Rule: r, Project: name}
 			if t := st.Previews[r.Target]; t != nil {
 				row.Live = have[ruleKey(r)+" → "+fmt.Sprintf("%s:%d", t.Services[r.TargetService].Container, t.Services[r.TargetService].ContainerPort)]
+			}
+			if t := st.Previews[r.Target]; t != nil && t.Status == Sleeping {
+				row.Waiting = r.Target + " is asleep; a matching request wakes it"
 			}
 			for _, w := range warn {
 				if strings.HasPrefix(w, "rule "+r.ID+" ") {

@@ -4,6 +4,10 @@ server {
     location / {
         return 200 "hello from ${PREVIEW_ID}\napi: ${API_URL}\n";
     }
+    # A file kept in the hits volume, for trying `pv up --data-from`.
+    location = /data.txt {
+        alias /var/log/hello/data.txt;
+    }
     # For checking that a browser doesn't reuse one backend's cached file for
     # another when a header picks the backend (PLAN.md section 8): the page
     # is never cached, the script is cached for ten minutes.

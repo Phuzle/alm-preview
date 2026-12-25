@@ -18,6 +18,9 @@ var subcommands = [][2]string{
 	{"logs", "Show a preview's logs"},
 	{"stop", "Stop, keeping containers and data"},
 	{"start", "Start a stopped preview"},
+	{"sleep", "Stop; a request on its addresses wakes it"},
+	{"wake", "Start a sleeping preview"},
+	{"autosleep", "Sleep idle previews: show or set"},
 	{"down", "Remove containers and links"},
 	{"gc", "Remove previews whose folder or branch is gone"},
 	{"doctor", "Check Docker, alm proxy and the manifest"},
@@ -29,18 +32,19 @@ var subcommands = [][2]string{
 }
 
 var commandFlags = map[string][]string{
-	"init":   {"--local", "--name", "--compose", "--force"},
-	"up":     {"--name", "--no-build", "--profile", "--share", "--unshare"},
-	"route":  {"--to", "--path", "--header", "--cookie", "--service", "--current", "--json"},
-	"share":  {"--project", "--json"},
-	"ls":     {"--project", "--json", "--no-memory"},
-	"status": {"--json"},
-	"open":   {"--print"},
-	"logs":   {"-f", "--tail"},
-	"down":   {"--volumes", "--yes"},
-	"gc":     {"--yes", "--json"},
-	"doctor": {"--json"},
-	"pair":   {"--name", "--json", "--all"},
+	"init":      {"--local", "--name", "--compose", "--force"},
+	"up":        {"--name", "--no-build", "--profile", "--share", "--unshare", "--data-from", "--stop-source", "--live-copy"},
+	"autosleep": {"--project", "--json"},
+	"route":     {"--to", "--path", "--header", "--cookie", "--service", "--current", "--json"},
+	"share":     {"--project", "--json"},
+	"ls":        {"--project", "--json", "--no-memory"},
+	"status":    {"--json"},
+	"open":      {"--print"},
+	"logs":      {"-f", "--tail"},
+	"down":      {"--volumes", "--yes"},
+	"gc":        {"--yes", "--json"},
+	"doctor":    {"--json"},
+	"pair":      {"--name", "--json", "--all"},
 }
 
 // complete answers `__complete COMMAND CURRENT PRIOR…`. It must be quick:
@@ -73,7 +77,9 @@ func complete(args []string) {
 	}
 	switch sub {
 	case "up", "init", "doctor", "trust":
-		if len(pos) == 0 {
+		if len(prior) > 1 && prior[len(prior)-1] == "--data-from" {
+			previewIDs()
+		} else if len(pos) == 0 {
 			fmt.Println("@dirs")
 		}
 	case "share":
@@ -93,7 +99,15 @@ func complete(args []string) {
 		case 1:
 			services(pos[0])
 		}
-	case "status", "use", "stop", "start", "down", "rm":
+	case "autosleep":
+		if len(prior) > 1 && prior[len(prior)-1] == "--project" {
+			projects()
+		} else if len(pos) == 0 {
+			fmt.Println("4h\tSleep after four idle hours")
+			fmt.Println("off\tNever")
+			fmt.Println("default\tThe global setting (with --project)")
+		}
+	case "status", "use", "stop", "start", "down", "rm", "sleep", "wake":
 		if len(pos) == 0 {
 			previewIDs()
 		}
