@@ -288,8 +288,9 @@ build with a different key, set `ALM_PREVIEW_ORIGINS` (comma-separated
 To pair it, run `alm pv pair` and type the code it prints into the popup. A
 code works once, for five minutes; five wrong codes void every code waiting.
 `alm pv pair ls` lists paired browsers and `alm pv pair rm ID` (or `--all`)
-revokes them. Tokens are stored only as hashes, and each works only from the
-origin it paired from. Pairing is terminal-only on purpose: there is no MCP
+revokes them. Tokens are stored only as hashes. Pairing and every change need the
+extension's `Origin`; Chrome leaves `Origin` off an extension's GETs, so
+those are let through on `Sec-Fetch-Site: none` with a token. Pairing is terminal-only on purpose: there is no MCP
 tool for it.
 
 What it does:

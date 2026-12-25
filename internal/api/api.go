@@ -2,8 +2,10 @@
 // (PLAN.md section 8). It runs as the plugin's service on 127.0.0.1, behind
 // https://preview.localhost, and calls the same code as the CLI.
 //
-// Every request needs an Origin from the allowed list (the extension) and a
-// Host of the API itself; everything but pairing also needs a token from
+// Every request needs an Origin from the allowed list (the extension), or,
+// for a GET, no Origin and Sec-Fetch-Site: none (Chrome sends no Origin on an
+// extension's GETs to hosts it has permission for), and a Host of the API
+// itself; everything but pairing also needs a token from
 // `alm pv pair`. Removing a preview always takes two calls: the first only
 // returns the list and a token.
 package api
@@ -103,12 +105,14 @@ func (s *Server) guard(next http.Handler) http.Handler {
 			return
 		}
 		origin := r.Header.Get("Origin")
-		if !s.originOK(origin) {
+		if !s.originOK(origin) && !fromExtension(r) {
 			fail(w, http.StatusForbidden, errors.New("this API only answers the alm-preview browser extension"))
 			return
 		}
 		h := w.Header()
-		h.Set("Access-Control-Allow-Origin", origin)
+		if origin != "" {
+			h.Set("Access-Control-Allow-Origin", origin)
+		}
 		h.Set("Vary", "Origin")
 		h.Set("Cache-Control", "no-store")
 		h.Set("X-Content-Type-Options", "nosniff")
@@ -137,6 +141,17 @@ func (s *Server) hostOK(host string) bool {
 		return true
 	}
 	return (h == "127.0.0.1" || h == "localhost") && port == strconv.Itoa(s.Port)
+}
+
+// fromExtension is a GET with no Origin that no page started: Chrome sends
+// requests from an extension to a host in its host_permissions this way
+// (Sec-Fetch-Site: none, the same as a typed address, which can't carry a
+// token). A page's fetch or XHR always has an Origin or a cross-site or
+// same-site Sec-Fetch-Site, and a page's plain GETs (images, links) can't set
+// Authorization, which everything but /api/health needs.
+func fromExtension(r *http.Request) bool {
+	return (r.Method == http.MethodGet || r.Method == http.MethodHead) &&
+		r.Header.Get("Origin") == "" && r.Header.Get("Sec-Fetch-Site") == "none"
 }
 
 func (s *Server) originOK(o string) bool {

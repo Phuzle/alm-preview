@@ -96,7 +96,7 @@ func setup(t *testing.T) (*Server, *fake, *httptest.Server) {
 }
 
 type req struct {
-	method, path, body, origin, token, host string
+	method, path, body, origin, token, host, site string
 }
 
 func do(t *testing.T, ts *httptest.Server, r req) (int, map[string]any) {
@@ -107,6 +107,9 @@ func do(t *testing.T, ts *httptest.Server, r req) (int, map[string]any) {
 	hr, _ := http.NewRequest(r.method, ts.URL+r.path, strings.NewReader(r.body))
 	if r.origin != "" {
 		hr.Header.Set("Origin", r.origin)
+	}
+	if r.site != "" {
+		hr.Header.Set("Sec-Fetch-Site", r.site)
 	}
 	if r.token != "" {
 		hr.Header.Set("Authorization", "Bearer "+r.token)
@@ -150,6 +153,11 @@ func TestOriginAndHost(t *testing.T) {
 		want int
 	}{
 		{"no origin", req{path: "/api/previews", token: tok}, 403},
+		{"no origin, page fetch", req{path: "/api/previews", token: tok, site: "same-site"}, 403},
+		{"no origin, extension GET", req{path: "/api/previews", token: tok, site: "none"}, 200},
+		{"no origin, extension GET, no token", req{path: "/api/previews", site: "none"}, 401},
+		{"no origin, POST", req{method: "POST", path: "/api/previews/hello/a/stop", token: tok, site: "none"}, 403},
+		{"no origin, pairing", req{method: "POST", path: "/api/pair", body: `{"code":"x"}`, site: "none"}, 403},
 		{"web page origin", req{path: "/api/previews", token: tok, origin: "https://evil.example"}, 403},
 		{"null origin", req{path: "/api/previews", token: tok, origin: "null"}, 403},
 		{"rebinding host", req{path: "/api/previews", token: tok, origin: ext, host: "evil.example:80"}, 403},

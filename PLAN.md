@@ -2,7 +2,7 @@
 
 An alm plugin that runs one copy of a project's stack per worktree, branch or PR, gives each a readable address, and lets you switch, share and route between them from the CLI, MCP or a browser extension.
 
-**Status (24 Dec 2026):** approved by Shivam. M1 is built and merged; experiments E1, E1a and E2 ran (results in `experiments/RESULTS.md`, folded into section 7). M2 is built and merged; what changed from this plan is under "M2 as built" in section 7. M3 (local API and Chrome extension) is built on its branch, not yet merged; what changed is under "M3 as built" in section 8. Still open for M3: the two-tab cache check and the in-browser end-to-end test, which wait on Claude in Chrome being connected. No GitHub repo yet: ask before creating it.
+**Status (24 Dec 2026):** approved by Shivam. M1 is built and merged; experiments E1, E1a and E2 ran (results in `experiments/RESULTS.md`, folded into section 7). M2 is built and merged; what changed from this plan is under "M2 as built" in section 7. M3 (local API and Chrome extension) is built and tested on its branch, not yet merged; what changed, and the cache check (Chrome keeps the versions apart), are under "M3 as built" in section 8. No GitHub repo yet: ask before creating it.
 
 Items marked **(proposed)** are details Claude filled in and Shivam has not specifically confirmed.
 
@@ -265,7 +265,9 @@ alm was used only through its commands; nothing was missing from it for M2. Know
 
 Tested with Go unit tests (pairing; the API's Host and Origin checks, preflight, tokens, pairing, actions, two-step remove, event stream; `down` with `TwoStep`) and extension unit tests (state, badge, rule building and reconcile, SSE parsing, the API client). Against the running service through `https://preview.localhost`, with two `examples/hello` previews and a header rule: the Origin check, listing with memory, logs, the first step of a remove (exact list, nothing deleted) and the event stream through alm's proxy.
 
-**Cache check:** not run yet. The setup is in place: `examples/hello` serves `/cache-check.html` (`no-store`) which loads `/cache-check.js` (`public, max-age=600`), and each says which preview served it; the proxy answers with `Vary: X-Preview` on a route with a header rule (checked with curl). To run: in tab 1 open `https://a.hello.localhost/cache-check.html` with no header; in tab 2 pick backend `b` in the popup and load the same URL; compare the "script from" lines and the resources' `transferSize`, then repeat in the other order.
+In a browser: Chrome for Testing 156 (Playwright's build, `--headless=new`, a fresh profile) with `extension/dist` loaded, driven by Playwright. It paired through the popup with a code from `alm pv pair`; the popup listed both previews with memory; the badge showed `a` and `b` per tab; the banner appeared; Logs, Stop, Start, Use and Copy URL worked; Remove listed exactly what `pv down` would (containers, links, the rule on it, and with the box ticked its volume), hid its button while it re-listed, and then removed hello/b and its volume; Unpair revoked the token. alm's CA was trusted without any certificate flags.
+
+**Cache check (25 Dec 2026): Chrome keeps the versions apart.** `examples/hello` serves `/cache-check.html` (`no-store`), which loads `/cache-check.js` (`public, max-age=600`); each says which preview served it. A route rule on `a.hello.localhost` sends `X-Preview: b` to hello/b, and the proxy answers with `Vary: X-Preview`. Tab B's header came from the extension's session rule. Plain tab first: A fetched a's script; B, once its header was set, got b's script (refetched, per b's access log); A then refetched a's, not b's copy, and its next load came from cache as a. Header tab first, with the cache cleared: B fetched b, A fetched a, B again got b. No tab ever got the other backend's file, so `Vary` works for a header added by `declarativeNetRequest`, and alm needs no change. The cost: Chrome keeps one entry per URL, so switching backends causes refetches. Sent to the alm session.
 
 Changes from the text above, and why:
 
@@ -281,6 +283,7 @@ Changes from the text above, and why:
 | 8 | Linked as `preview.localhost` | In its own alm group `preview-api`, removed when the service stops, with `api.json` (port, pid) in the plugin's home | Same group rules as previews; nothing stale after a stop |
 | 9 | — | A project named `preview` would collide with `preview.localhost` | Not enforced yet; noted for M4 |
 | 10 | — | `version` reads `dev` unless built with ldflags (GoReleaser sets it) | `make link` doesn't set it |
+| 11 | Every request needs the extension's `Origin` | A GET with no `Origin` and `Sec-Fetch-Site: none` is let through too (still needing a token, except health); for it, a token of any paired origin counts | Found in the browser test: Chrome sends no `Origin` on an extension's GETs to hosts in its `host_permissions` (POSTs have it). A page's fetch always has an `Origin` or a `same-site`/`cross-site` `Sec-Fetch-Site`, and a page's plain GETs can't set `Authorization` |
 
 alm was used only through its commands (`plugin.json` `services`, `alm proxy apply`/`rm --group`); nothing was missing from it for M3.
 
@@ -330,5 +333,5 @@ Still open:
 2. ~~M1~~: built and merged. Next for it: try it on a real project (see `notes/`).
 3. ~~E1, E1a, E2~~: done on Colima. E1a on Docker Desktop and OrbStack still to do.
 4. ~~M2~~: built and merged (shared services with the replacing override, backchannel, `public_names`, hooks with re-attach, `wire`, `route`, links in alm groups).
-5. M3: local API, pairing and the Chrome extension built on branch `claude/m3-ad4707`; the cache check and the in-browser test are still to do, then merge.
+5. ~~M3~~: local API, pairing and the Chrome extension, built and tested on branch `claude/m3-ad4707` (cache check done: no mixing); to merge.
 6. M4: sleep, wake, data.

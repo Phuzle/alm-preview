@@ -167,7 +167,9 @@ func (s Store) Redeem(code, origin, name string) (Token, string, error) {
 var ErrBadToken = errors.New("not paired: run `alm pv pair` and enter the code in the extension")
 
 // Check finds the token for secret and origin, and notes when it was used
-// (at most once a minute, to keep writes rare).
+// (at most once a minute, to keep writes rare). An empty origin (a GET from
+// the extension, which Chrome sends without one) matches a token of any
+// origin.
 func (s Store) Check(secret, origin string) (*Token, error) {
 	if secret == "" {
 		return nil, ErrBadToken
@@ -180,7 +182,7 @@ func (s Store) Check(secret, origin string) (*Token, error) {
 	var found *Token
 	for i := range f.Tokens {
 		t := f.Tokens[i]
-		if subtle.ConstantTimeCompare([]byte(t.Hash), []byte(want)) == 1 && t.Origin == origin {
+		if subtle.ConstantTimeCompare([]byte(t.Hash), []byte(want)) == 1 && (origin == "" || t.Origin == origin) {
 			found = &t
 		}
 	}
