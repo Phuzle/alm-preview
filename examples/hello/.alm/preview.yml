@@ -20,3 +20,7 @@ services:
 env:
   API_URL: "{{url.api}}"
   PREVIEW_ID: "{{preview.id}}"
+
+# `alm pv up --data-from hello/main` may copy this volume into a new preview's.
+volumes:
+  hits: {copy: true}
