@@ -32,6 +32,7 @@ release:
   # The unpacked browser extension, built by scripts/extension-zip.sh.
   extra_files:
     - glob: build/alm-preview-extension.zip
+    - glob: build/alm-preview-webstore.zip
 
 changelog:
   sort: asc

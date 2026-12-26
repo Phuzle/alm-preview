@@ -24,6 +24,8 @@ concurrency:
 jobs:
   release:
     runs-on: ubuntu-latest
+    outputs:
+      tag: ${{ steps.tag.outputs.tag }}
     steps:
       - uses: actions/checkout@v7
         with:
@@ -70,3 +72,49 @@ jobs:
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           GORELEASER_CURRENT_TAG: ${{ steps.tag.outputs.tag }}
+
+  # Uploads the release's alm-preview-webstore.zip to the Chrome Web Store
+  # and submits it for review (Chrome Web Store API v2). Skipped until these
+  # are set: variables CWS_PUBLISHER_ID and CWS_ITEM_ID, secrets
+  # CWS_CLIENT_ID, CWS_CLIENT_SECRET and CWS_REFRESH_TOKEN.
+  webstore:
+    needs: release
+    runs-on: ubuntu-latest
+    env:
+      PUBLISHER: ${{ vars.CWS_PUBLISHER_ID }}
+      ITEM: ${{ vars.CWS_ITEM_ID }}
+      CLIENT_ID: ${{ secrets.CWS_CLIENT_ID }}
+      CLIENT_SECRET: ${{ secrets.CWS_CLIENT_SECRET }}
+      REFRESH_TOKEN: ${{ secrets.CWS_REFRESH_TOKEN }}
+      TAG: ${{ needs.release.outputs.tag }}
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - name: Publish to the Chrome Web Store
+        run: |
+          if [ -z "$PUBLISHER" ] || [ -z "$ITEM" ] || [ -z "$CLIENT_ID" ] || [ -z "$CLIENT_SECRET" ] || [ -z "$REFRESH_TOKEN" ]; then
+            echo "::notice::Chrome Web Store isn't set up for this repo; skipped"
+            exit 0
+          fi
+          gh release download "$TAG" -R "$GITHUB_REPOSITORY" -p alm-preview-webstore.zip
+          token=$(curl -fsS https://oauth2.googleapis.com/token \
+            --data-urlencode "client_id=$CLIENT_ID" \
+            --data-urlencode "client_secret=$CLIENT_SECRET" \
+            --data-urlencode "refresh_token=$REFRESH_TOKEN" \
+            --data-urlencode "grant_type=refresh_token" | jq -r .access_token)
+          echo "::add-mask::$token"
+          api=https://chromewebstore.googleapis.com
+          item="publishers/$PUBLISHER/items/$ITEM"
+          curl -fsS -H "Authorization: Bearer $token" -X POST -T alm-preview-webstore.zip "$api/upload/v2/$item:upload" | tee upload.json
+          for i in $(seq 1 30); do
+            state=$(jq -r '.uploadState // empty' upload.json)
+            [ "$state" != "IN_PROGRESS" ] && break
+            sleep 10
+            curl -fsS -H "Authorization: Bearer $token" "$api/v2/$item:fetchStatus" | tee upload.json
+            state=$(jq -r '.lastAsyncUploadState // .uploadState // empty' upload.json)
+            [ "$state" != "IN_PROGRESS" ] && break
+          done
+          if [ "$state" != "SUCCEEDED" ]; then
+            echo "::error::upload ended as ${state:-unknown}"; exit 1
+          fi
+          curl -fsS -H "Authorization: Bearer $token" -X POST "$api/v2/$item:publish" | tee publish.json
+          echo "::notice::$TAG submitted to the Chrome Web Store; it goes live after Google's review"
