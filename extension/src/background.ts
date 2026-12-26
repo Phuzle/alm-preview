@@ -4,6 +4,7 @@
 import { Api } from "./lib/api";
 import { dropTab, headerOf, reconcile, setHeader, type Change, type TabState } from "./lib/rules";
 import { badgeFor, findHost, findRow, hostnameOf, type Snapshot } from "./lib/state";
+import { shouldReload } from "./lib/version";
 import type { Message } from "./messages";
 
 const FRESH_MS = 5000;
@@ -19,6 +20,7 @@ async function token(): Promise<string | undefined> {
 async function snapshot(force = false): Promise<Snapshot | undefined> {
   if (!force && snap && Date.now() - snapAt < FRESH_MS) return snap;
   if (loading) return loading;
+  checkForUpdate();
   loading = (async () => {
     const t = await token();
     if (!t) return undefined;
@@ -31,6 +33,31 @@ async function snapshot(force = false): Promise<Snapshot | undefined> {
     return snap;
   })().finally(() => (loading = undefined));
   return loading;
+}
+
+// ---- updating the unpacked build ----
+
+// An unpacked copy is loaded from the folder alm-preview refreshes on every
+// plugin update; reloading picks up the new files. The store build is left to
+// Chrome.
+const UPDATE_CHECK_MS = 5 * 60 * 1000;
+let updateCheckedAt = 0;
+
+async function checkForUpdate() {
+  if (Date.now() - updateCheckedAt < UPDATE_CHECK_MS) return;
+  updateCheckedAt = Date.now();
+  const m = chrome.runtime.getManifest() as chrome.runtime.Manifest & { update_url?: string };
+  if (m.update_url) return;
+  try {
+    const h = await new Api(undefined).health();
+    const { reloadedFor } = await chrome.storage.local.get("reloadedFor");
+    if (shouldReload({ updateUrl: m.update_url, running: m.version, onDisk: h.extension, reloadedFor: reloadedFor as string | undefined })) {
+      await chrome.storage.local.set({ reloadedFor: h.extension });
+      chrome.runtime.reload();
+    }
+  } catch {
+    // The service isn't running; try again later.
+  }
 }
 
 // ---- per-tab headers ----
@@ -98,6 +125,7 @@ chrome.tabs.onUpdated.addListener((tabId, info, tab) => {
 
 chrome.runtime.onStartup.addListener(() => {
   reconcileRules();
+  checkForUpdate();
 });
 chrome.runtime.onInstalled.addListener(() => {
   reconcileRules();

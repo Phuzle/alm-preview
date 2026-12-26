@@ -73,7 +73,8 @@ export class Api {
   }
 
   health() {
-    return this.call<{ ok: boolean; version: string }>("GET", "/api/health");
+    // extension: the version of the unpacked copy alm-preview keeps, if any
+    return this.call<{ ok: boolean; version: string; extension?: string }>("GET", "/api/health");
   }
   pair(code: string, name: string) {
     return this.call<{ id: string; name: string; token: string }>("POST", "/api/pair", { code, name });

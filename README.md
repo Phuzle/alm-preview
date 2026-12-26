@@ -324,6 +324,7 @@ wire ID SERVICE --UPSTREAM ID[.SERVICE]
 route ID --to ID[.SERVICE] [--path P] [--header 'N: V'] [--cookie N=V] [--service S | --current]
 route ls [PROJECT] [--json] | route rm RULE|ID…
 pair [--name N] | pair ls [--json] | pair rm ID…|--all
+extension [status] | profiles | install [--browser B] [--profile P] [--unpacked] | update
 serve-api [--no-link] [--addr HOST:PORT]     # run by alm as the plugin's service
 ```
 
@@ -361,20 +362,39 @@ port, and links itself as `https://preview.localhost` in the alm group
 previews' hostnames with the starting page and runs autosleep. Its log is
 `~/.config/alm/plugins/preview/logs/api.log`.
 
-The Chrome extension in [extension/](extension) talks to it. Each release has
-it built as `alm-preview-extension.zip`: unzip it and load that folder. Or
-build it from a clone:
+The Chrome extension in [extension/](extension) talks to it. Install it into
+the browser profile you choose:
 
 ```sh
-make extension     # npm install, typecheck, tests, build into extension/dist
+alm pv extension install                       # asks which Chrome profile
+alm pv extension install --profile Work        # by name, email or folder ("Profile 2")
+alm pv extension install --browser brave       # chrome, beta, chromium, brave, edge
+alm pv extension install --unpacked            # without the Web Store
+alm pv extension                               # what's installed, and paired browsers
 ```
 
-Then open `chrome://extensions`, turn on Developer mode, click Load unpacked
-and choose the unzipped folder or `extension/dist`. Its ID is always
-`ocibkcmekoflmdfahcmmldnhlhpbpejn` (fixed by the key in the manifest), and the
-API accepts requests only from that origin. To allow another one, such as a
-build with a different key, set `ALM_PREVIEW_ORIGINS` (comma-separated
-`chrome-extension://ID` values) in the service's environment.
+- **From the Chrome Web Store** (the default): it opens the extension's
+  unlisted [store page](https://chromewebstore.google.com/detail/ljcdbmhjjdimgnpdkfaaehmmomlnkdee)
+  in that profile; click Add to Chrome. Chrome keeps it up to date. Its ID is
+  `ljcdbmhjjdimgnpdkfaaehmmomlnkdee`.
+- **Unpacked** (`--unpacked`): it copies the build that comes with the plugin
+  to `~/.config/alm/plugins/preview/data/extension` (the plugin's home) and
+  opens the profile's `chrome://extensions`: turn on Developer mode, click
+  Load unpacked and choose that folder, once. Every `alm plugins update`
+  refreshes the folder, and the extension reloads itself within a few minutes
+  of its next use. Its ID is always `ocibkcmekoflmdfahcmmldnhlhpbpejn` (fixed
+  by the key in the manifest).
+
+A browser's profiles come from its `Local State` file. If macOS won't let the
+terminal read it, name the profile's folder with `--profile` (`Default`,
+`Profile 1`, …; `chrome://version` shows it as Profile Path).
+
+From a clone, `make extension` builds `extension/dist` (npm install,
+typecheck, tests, build), and `--unpacked` uses that.
+
+The API accepts requests only from those two extension IDs. To allow another
+one, such as a build with a different key, set `ALM_PREVIEW_ORIGINS`
+(comma-separated `chrome-extension://ID` values) in the service's environment.
 
 To pair it, run `alm pv pair` and type the code it prints into the popup. A
 code works once, for five minutes; five wrong codes void every code waiting.

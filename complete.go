@@ -29,6 +29,7 @@ var subcommands = [][2]string{
 	{"wire", "Recreate a service with another preview's upstream"},
 	{"route", "Live header, cookie and path rules"},
 	{"pair", "Pair the browser extension; ls, rm"},
+	{"extension", "Install the browser extension: status, profiles, install, update"},
 }
 
 var commandFlags = map[string][]string{
@@ -45,6 +46,7 @@ var commandFlags = map[string][]string{
 	"gc":        {"--yes", "--json"},
 	"doctor":    {"--json"},
 	"pair":      {"--name", "--json", "--all"},
+	"extension": {"--browser", "--profile", "--unpacked", "--print", "--json"},
 }
 
 // complete answers `__complete COMMAND CURRENT PRIOR…`. It must be quick:

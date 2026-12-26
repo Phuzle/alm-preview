@@ -45,6 +45,11 @@ const usage = `usage: alm preview COMMAND (or alm pv COMMAND)
   trust [DIR]                                     review and approve this checkout's manifest
   pair [--name N]                                 a one-time code for the browser extension
   pair ls [--json] | pair rm ID…|--all            paired browsers; rm revokes
+  extension [status] [--json]                     the browser extension: store link, unpacked copy
+  extension install [--browser B] [--profile P]   open its Chrome Web Store page in that profile
+            [--unpacked] [--print]                or unpack it to a folder that updates itself
+  extension profiles [--browser B] [--json]       the browser's profiles
+  extension update                                refresh the unpacked copy from this plugin
 
   share ls [--project P] [--json]                 shareable services and who uses them
   wire ID SERVICE --UPSTREAM TARGET[.SERVICE]     recreate SERVICE with an upstream from another
@@ -71,6 +76,8 @@ func main() {
 		os.Exit(tool(args[1:]))
 	case "preview", "pv":
 		err = cli(args[1:])
+	case "__setup": // after install and every update (plugin.json)
+		err = extensionRefresh(os.Getenv("ALM_PLUGIN_HOME"), true)
 	case "serve-api": // the plugin's service (plugin.json)
 		err = serveAPI(args[1:])
 	case "--version", "version":
@@ -462,6 +469,9 @@ func cli(args []string) error {
 
 	case "pair":
 		return pairCmd(e, rest)
+
+	case "extension", "ext":
+		return extensionCmd(e.Home, rest)
 
 	case "trust":
 		f, err := parse(rest, "", "")

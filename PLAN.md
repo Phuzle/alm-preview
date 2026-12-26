@@ -360,6 +360,7 @@ Still open:
 5. ~~M3~~: local API, pairing and the Chrome extension, built, tested and merged (cache check done: no mixing).
 6. ~~M4~~: sleep, wake and seeding built and merged; autosleep on alm 0.13.0's last-use times (R7).
 7. ~~Release~~: public repo, CI (Linux gates pull requests; macOS runs on main and releases), GoReleaser release with the extension zip, plugin installed from the release.
+8. ~~Extension install~~ (v0.6.0): unlisted Chrome Web Store item `ljcdbmhjjdimgnpdkfaaehmmomlnkdee` (first version uploaded by hand), `alm pv extension install` into a chosen profile of Chrome, Chromium, Brave or Edge, `--unpacked` into a folder the plugin refreshes on updates (`__setup`), and the extension reloading itself when that folder is newer. Releases carry `alm-preview-webstore.zip`.
 
 Left for later, on purpose:
 
@@ -367,4 +368,5 @@ Left for later, on purpose:
 - **Docker Desktop and OrbStack:** only Colima was tested (E1a and the integration tests).
 - **The first real-project run:** everything was tested on `examples/`; trying a real project's stack is next (private notes in `notes/`).
 - **Linux:** built and unit-tested in CI; the integration tests and the services ran on macOS only.
-- **The extension in a store:** it's loaded unpacked from the release zip.
+- **Self-update of the unpacked build, in regular Chrome:** the version check is unit-tested and `__setup` refreshes the folder, but in Chrome for Testing an extension loaded by `--load-extension` or `Extensions.loadUnpacked` disappears on `chrome.runtime.reload()` (even with no change on disk), so the reload itself is unchecked. Load unpacked in regular Chrome treats it as the Reload button; confirm on the first update after v0.6.0.
+- **Publishing to the store from releases:** the release workflow's `webstore` job is ready but skipped until the `CWS_*` variables and secrets are set.

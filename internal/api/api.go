@@ -15,6 +15,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"github.com/phuzle/alm-preview/internal/extension"
 	"io"
 	"net"
 	"net/http"
@@ -35,7 +36,10 @@ const Group = "preview-api"
 
 // ExtensionOrigin is the origin of the unpacked extension in extension/: its
 // manifest's key fixes the ID.
-const ExtensionOrigin = "chrome-extension://ocibkcmekoflmdfahcmmldnhlhpbpejn"
+const ExtensionOrigin = "chrome-extension://" + extension.UnpackedID
+
+// StoreExtensionOrigin is the origin of the Chrome Web Store build.
+const StoreExtensionOrigin = "chrome-extension://" + extension.StoreID
 
 // ActionTimeout bounds start, stop, use and down. They don't follow the
 // request: closing the popup mustn't stop a compose command halfway.
@@ -62,7 +66,8 @@ type Server struct {
 	Pairing pairing.Store
 	Origins []string // allowed Origin values
 	Version string
-	Port    int // the port it listens on, for the Host check
+	Port    int    // the port it listens on, for the Host check
+	Home    string // ALM_PLUGIN_HOME, for the unpacked extension's version
 
 	events *hub
 	waker  *waker
@@ -70,7 +75,7 @@ type Server struct {
 
 // New makes a server.
 func New(b Backend, home string, origins []string, version string) *Server {
-	s := &Server{Backend: b, Pairing: pairing.Store{Home: home}, Origins: origins, Version: version}
+	s := &Server{Backend: b, Pairing: pairing.Store{Home: home}, Origins: origins, Version: version, Home: home}
 	s.events = newHub(s.snapshot)
 	if sl, ok := b.(Sleeper); ok {
 		s.waker = newWaker(func(id string) (string, error) {
@@ -195,7 +200,13 @@ func (s *Server) authed(fn http.HandlerFunc) http.HandlerFunc {
 }
 
 func (s *Server) health(w http.ResponseWriter, r *http.Request) {
-	reply(w, map[string]any{"ok": true, "version": s.Version, "api": 1})
+	out := map[string]any{"ok": true, "version": s.Version, "api": 1}
+	// The unpacked copy's version on disk: an unpacked extension that is
+	// older reloads itself to pick it up.
+	if s.Home != "" && extension.Installed(s.Home) {
+		out["extension"] = extension.Version(extension.Dir(s.Home))
+	}
+	reply(w, out)
 }
 
 func (s *Server) pair(w http.ResponseWriter, r *http.Request) {

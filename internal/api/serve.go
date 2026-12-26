@@ -62,10 +62,10 @@ type ServeOptions struct {
 	Activity preview.Activity
 }
 
-// Origins are the allowed origins: the extension's, plus any in
+// Origins are the allowed origins: the unpacked and store extensions', plus any in
 // ALM_PREVIEW_ORIGINS (comma-separated), for another build of it.
 func Origins() []string {
-	out := []string{ExtensionOrigin}
+	out := []string{ExtensionOrigin, StoreExtensionOrigin}
 	for _, o := range strings.Split(os.Getenv("ALM_PREVIEW_ORIGINS"), ",") {
 		if o = strings.TrimSpace(o); o != "" {
 			out = append(out, o)
