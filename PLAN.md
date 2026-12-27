@@ -370,3 +370,30 @@ Left for later, on purpose:
 - **Linux:** built and unit-tested in CI; the integration tests and the services ran on macOS only.
 - **Self-update of the unpacked build, in regular Chrome:** the version check is unit-tested and `__setup` refreshes the folder, but in Chrome for Testing an extension loaded by `--load-extension` or `Extensions.loadUnpacked` disappears on `chrome.runtime.reload()` (even with no change on disk), so the reload itself is unchecked. Load unpacked in regular Chrome treats it as the Reload button; confirm on the first update after v0.6.0.
 - **Publishing to the store from releases:** the release workflow's `webstore` job is ready but skipped until the `CWS_*` variables and secrets are set.
+
+## 15. W1: web app at preview.localhost and the slim popup
+
+Mockups (approved): https://claude.ai/artifact/1QWBfxi3Z2BsxB27FT92di, the "v2" row. Icon: direction A, stacked previews.
+
+**Split.** The popup keeps what belongs to the tab: which preview answers it, its backend switch (with each backend's state, and "wakes it, about N s"), one line when the tab's preview fails, a short list (this tab's project first, failing first) with one Sleep/Wake button, and "Open dashboard". Everything you read, compare or confirm moves to the web app: detail, logs, services, restart, stop, remove, shared services, activity, settings.
+
+**Pages.** Previews (home), one preview with tabs Overview / Logs / Settings, Shared services (who uses each, what breaks if it sleeps), Activity (long actions run in the service and show here), Settings (theme Light / Dark / System, banner, autosleep default, shortcuts on/off, paired browsers). Every page, tab, log service and filter has an address (`/p/shop/checkout/logs?svc=api&q=…&errors=1`), so the popup, banner and CLI link straight to it. The popup reuses an open dashboard tab (`chrome.tabs.query`, then `tabs.update` and `windows.update`) unless a dialog is open or something is typed there.
+
+**Stack** (as ferrybox, generated fresh: ferrybox is AGPL, this repo is MIT, so no code is copied without the owner's OK): bun, Vite, React 19, TypeScript, Tailwind 4 (theme in CSS), shadcn (`radix-nova`, neutral, CSS variables), lucide-react, sonner, Geist from fontsource (in the build, works offline and under the CSP), TanStack Query keyed by API path, a small router, pages loaded lazily, eslint with `react-refresh/only-export-components` on and contexts in their own files, prettier. Logic tested with `bun test`; pages checked in a browser against a mock API with the rare states (failing, asleep, API gone, Docker unknown) from day one. API types generated from the Go structs.
+
+- `web/` workspace with two Vite entries: the app and the extension popup (React too, sharing the API client, types, theme and components). The page banner stays plain DOM in a shadow root with its own small CSS. The popup can't read the app's localStorage, so the theme choice is kept in the API's settings and both read it.
+- Built into `web/dist/app` (git-ignored), embedded with `go:embed`; a committed `web/dist/README.md` keeps it compiling without a build, and the server then shows how to build it. A test, required in CI and release, fails when the embed is empty.
+- Serving: `assets/*` immutable for a year, `index.html` no-cache, extension-less unknown paths get `index.html`, a missing asset is a real 404. CSP: everything `'self'`, no inline scripts (theme set by a small `/theme.js` in `<head>`, so no flash), `frame-ancestors 'none'`, inline styles allowed for Radix.
+- Dev: Vite proxies `/api` to the service.
+
+**Live status.** One `EventSource` for the app; events only say what is out of date (kind → API paths), the page refetches; a ping every 25 s, and after a reconnect everything on screen is refetched. When Docker or the API doesn't answer, states read "not known"; a coloured dot always has a word next to it (except running). Logs: one `fetch` stream per open page, all services of a preview in one stream with coloured names (optionally the backend this tab uses), follow that pauses on scroll-up with "jump to newest", search, errors only (guessed from words, not from stderr; "0 errors" isn't one), last 500 lines first and at most 2,000 kept, reconnect from the last line's time with a visible note where lines were skipped, streaming only while the page is visible.
+
+**Security.** Previews are on `.localhost` too, so any previewed app is a page that can call this API.
+- Host and Origin matched exactly (already so in `guard`); the app's own origin `https://preview.localhost` is added.
+- The app signs in with a session cookie: `alm pv open` (or `alm pv dashboard`) prints and opens a one-time link that sets a host-only `HttpOnly; Secure; SameSite=Strict` cookie, no `Domain`. Every route that changes something needs the session (or the extension's bearer token) and a matching Origin.
+- Pairing the extension: the code is shown in the app (or by `alm pv pair`) and typed in the popup.
+- Log lines, branch, container and service names are untrusted text: rendered as text, never as HTML.
+
+**Needs from alm (R8).** `alm proxy` 0.13.0 answers over HTTP/1.1 only (a browser's `nextHopProtocol` for `https://preview.localhost/api/health` is `http/1.1`). Browsers allow about 6 HTTP/1.1 connections per address across all tabs, so the event stream plus a few log streams would use them up. Ask for HTTP/2 to the browser (ALPN `h2`) and for streaming passed through unbuffered (`FlushInterval: -1` for `text/event-stream` and chunked answers).
+
+**Order.** W1a preview page with logs (plus the shell: sidebar, theme, session, mock API, embed); W1b slim popup linking to it, with dashboard-tab reuse; W1c remove (list of exactly what goes; "also delete its data" off by default; the button says what it does) and shared services; W1d Activity and Settings; then icons (A) at 16/32/48/128 and the store image.
