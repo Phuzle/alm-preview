@@ -2,7 +2,7 @@
 
 An alm plugin that runs one copy of a project's stack per worktree, branch or PR, gives each a readable address, and lets you switch, share and route between them from the CLI, MCP or a browser extension.
 
-**Status (25 Dec 2026):** approved by Shivam. M1 is built and merged; experiments E1, E1a and E2 ran (results in `experiments/RESULTS.md`, folded into section 7). M2 is built and merged; what changed from this plan is under "M2 as built" in section 7. M3 (local API and Chrome extension) is built, tested in Chrome for Testing and merged; what changed, and the cache check (Chrome keeps the versions apart), are under "M3 as built" in section 8. M4 (seeding, sleep and wake) is built and merged; what changed is under "M4 as built" in section 9. Autosleep reads alm 0.13.0's per-link last use (R7) and was tested putting a preview to sleep by itself. Public at github.com/phuzle/alm-preview (MIT), released from tag v0.5.0. W1a (the dashboard's shell and preview page with logs) is built; see "W1a as built" in section 15. What's left for later is in section 14.
+**Status (27 Dec 2026):** approved by Shivam. M1 is built and merged; experiments E1, E1a and E2 ran (results in `experiments/RESULTS.md`, folded into section 7). M2 is built and merged; what changed from this plan is under "M2 as built" in section 7. M3 (local API and Chrome extension) is built, tested in Chrome for Testing and merged; what changed, and the cache check (Chrome keeps the versions apart), are under "M3 as built" in section 8. M4 (seeding, sleep and wake) is built and merged; what changed is under "M4 as built" in section 9. Autosleep reads alm 0.13.0's per-link last use (R7) and was tested putting a preview to sleep by itself. Public at github.com/phuzle/alm-preview (MIT), released from tag v0.5.0. W1 (the dashboard at preview.localhost and the slim React popup, icon A) is built, merged and released as v0.7.0, on alm 0.14.0 (HTTP/2, R8); see the "as built" notes in section 15. What's left for later is in section 14.
 
 Items marked **(proposed)** are details Claude filled in and Shivam has not specifically confirmed.
 
@@ -361,6 +361,7 @@ Still open:
 6. ~~M4~~: sleep, wake and seeding built and merged; autosleep on alm 0.13.0's last-use times (R7).
 7. ~~Release~~: public repo, CI (Linux gates pull requests; macOS runs on main and releases), GoReleaser release with the extension zip, plugin installed from the release.
 8. ~~Extension install~~ (v0.6.0): unlisted Chrome Web Store item `ljcdbmhjjdimgnpdkfaaehmmomlnkdee` (first version uploaded by hand), `alm pv extension install` into a chosen profile of Chrome, Chromium, Brave or Edge, `--unpacked` into a folder the plugin refreshes on updates (`__setup`), and the extension reloading itself when that folder is newer. Releases carry `alm-preview-webstore.zip`.
+9. ~~W1~~ (v0.7.0): the dashboard at `https://preview.localhost` (signed in with `alm pv dashboard`): previews, the preview page with live logs, remove (data kept by default), shared services, Activity (long actions run in the service), Settings (Light / Dark / System, banner, autosleep default, shortcuts, paired browsers); the slim popup in React with dashboard-tab reuse; icon A. Requires alm 0.14.0.
 
 Left for later, on purpose:
 
