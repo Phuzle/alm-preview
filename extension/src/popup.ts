@@ -191,7 +191,11 @@ function pairView(): Node {
       render();
     }
   };
-  input.onkeydown = (e) => e.key === "Enter" && go();
+  // A handler set with onkeydown that returns false cancels the key, so this
+  // must not return the comparison.
+  input.onkeydown = (e) => {
+    if (e.key === "Enter") go();
+  };
   return h(
     "div",
     {},
