@@ -84,19 +84,19 @@ func setupW1c(t *testing.T) (*Server, *w1cFake, *httptest.Server, string) {
 	return s, f, ts, SessionCookie + "=" + signIn(t, s, ts)
 }
 
-func waitAction(t *testing.T, ts *httptest.Server, ck, id string) LongAction {
+func waitAction(t *testing.T, ts *httptest.Server, ck, id string) Activity {
 	t.Helper()
 	for range 100 {
-		_, body := send(t, ts, hreq{path: "/api/long/" + id, h: map[string]string{"Cookie": ck, "Sec-Fetch-Site": "same-origin"}})
-		var a LongAction
+		_, body := send(t, ts, hreq{path: "/api/activity/" + id, h: map[string]string{"Cookie": ck, "Sec-Fetch-Site": "same-origin"}})
+		var a Activity
 		json.Unmarshal([]byte(body), &a)
-		if a.State != "running" {
+		if a.Outcome != "running" {
 			return a
 		}
 		time.Sleep(10 * time.Millisecond)
 	}
 	t.Fatal("action still running")
-	return LongAction{}
+	return Activity{}
 }
 
 func TestRemovePlanAndRun(t *testing.T) {
@@ -157,7 +157,7 @@ func TestRemovePlanAndRun(t *testing.T) {
 	if json.Unmarshal([]byte(body), &started); resp.StatusCode != 202 || started.Action == "" {
 		t.Fatalf("run %d %s", resp.StatusCode, body)
 	}
-	if a := waitAction(t, ts, ck, started.Action); a.State != "done" || a.Kind != "remove" || a.Message != "removed hello/a" {
+	if a := waitAction(t, ts, ck, started.Action); a.Outcome != "ok" || a.Kind != "remove" || a.Message != "removed hello/a" {
 		t.Errorf("action %+v", a)
 	}
 	if strings.Join(f.ran, ",") != "hello/a data=no" {
@@ -188,7 +188,7 @@ func TestSharedEndpoints(t *testing.T) {
 	if json.Unmarshal([]byte(body), &started); resp.StatusCode != 202 {
 		t.Fatalf("restart %d %s", resp.StatusCode, body)
 	}
-	if a := waitAction(t, ts, ck, started.Action); a.State != "done" || strings.Join(f.ran, ",") != "restart sso/main keycloak" {
+	if a := waitAction(t, ts, ck, started.Action); a.Outcome != "ok" || strings.Join(f.ran, ",") != "restart sso/main keycloak" {
 		t.Errorf("%+v %v", a, f.ran)
 	}
 }

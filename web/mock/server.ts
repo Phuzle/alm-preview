@@ -7,6 +7,9 @@
 //   /__mock?s=normal | docker-unknown | api-gone | signed-out
 //             | plan-changed (a remove is refused: the list changed)
 //             | remove-fails (the remove runs and fails)
+// and add activity: /__mock?activity=busy (a wake running) | empty | sample
+// Actions run for a few seconds as activity, with progress lines; a code
+// from "Pair another" is redeemed by a pretend browser after 8 s.
 import type { IncomingMessage, ServerResponse } from "node:http"
 import type { Plugin } from "vite"
 
@@ -143,22 +146,132 @@ const shares: Sh[] = [
   { provider: "shop/search-v2", service: "api", users: [] },
   { provider: "mail/main", service: "mailpit", users: [] },
 ]
-interface LongA {
+
+let scenario: Scenario = (process.env.MOCK_SCENARIO as Scenario) || "normal"
+let settings = { theme: "system", banner: false, shortcuts: true, sleep_after: "2h" }
+
+interface Act {
   id: string
   kind: string
   target: string
-  title: string
-  state: string
-  message: string
-  error: string
+  who: string
+  title?: string
   started: string
-  ended?: string
+  finished?: string
+  outcome: string
+  progress?: string
+  message?: string
+  error?: string
 }
-const actions = new Map<string, LongA>()
-let actionN = 0
+let acts: Act[] = []
+let actSeq = 0
+const ago = (ms: number) => new Date(Date.now() - ms).toISOString()
+function sampleActs(): Act[] {
+  return [
+    {
+      id: "s1",
+      kind: "stop",
+      target: "docs-site/old",
+      who: "extension",
+      started: ago(3_600_000),
+      finished: ago(3_597_000),
+      outcome: "ok",
+      message: "docs-site/old stopped",
+    },
+    {
+      id: "s2",
+      kind: "start",
+      target: "shop/legacy-cart",
+      who: "app",
+      started: ago(1_800_000),
+      finished: ago(1_788_000),
+      outcome: "failed",
+      error: "<b>docker compose up</b> failed: Bind for 0.0.0.0:5432 failed: port is already allocated",
+    },
+    {
+      id: "s3",
+      kind: "sleep",
+      target: "shop/payments",
+      who: "service",
+      started: ago(900_000),
+      finished: ago(898_000),
+      outcome: "ok",
+      message: "autosleep: idle 2h0m0s of 2h0m0s",
+    },
+    {
+      id: "s4",
+      kind: "wake",
+      target: "shop/main",
+      who: "service",
+      started: ago(600_000),
+      finished: ago(582_000),
+      outcome: "ok",
+      message: "shop/main is awake",
+    },
+  ]
+}
+acts = sampleActs()
 
-let scenario: Scenario = (process.env.MOCK_SCENARIO as Scenario) || "normal"
-let theme = "system"
+const browsers = [
+  {
+    id: "a1b2c3",
+    name: "Chrome · Work",
+    origin: "chrome-extension://ljcdbmhjjdimgnpdkfaaehmmomlnkdee",
+    store: true,
+    created: ago(20 * 86_400_000),
+    last_used: ago(120_000),
+  },
+  { id: "d4e5f6", name: "<i>Brave</i> laptop", origin: "chrome-extension://ocibkcmekoflmdfahcmmldnhlhpbpejn", store: false, created: ago(3 * 86_400_000) },
+]
+let pending = 0
+
+const progressLines: Record<string, string[]> = {
+  wake: [
+    "Container pv-{p}-db-1  Starting",
+    "Container pv-{p}-api-1  Starting",
+    "Container pv-{p}-web-1  Starting",
+    "waiting for services to take connections…",
+  ],
+  start: ["Container pv-{p}-db-1  Starting", "Container pv-{p}-web-1  Started"],
+  stop: ["Container pv-{p}-web-1  Stopping", "Container pv-{p}-db-1  Stopped"],
+  sleep: ["Container pv-{p}-web-1  Stopping", "pointing its addresses at the service…"],
+  restart: ["stopping…", "Container pv-{p}-web-1  Stopped", "starting…", "Container pv-{p}-web-1  Started"],
+}
+
+function startAct(kind: string, target: string, who: string, steps: number, end: () => { message?: string; error?: string }) {
+  const a: Act = { id: `m${++actSeq}`, kind, target, who, started: new Date().toISOString(), outcome: "running" }
+  acts.unshift(a)
+  activityStale(a.id)
+  const lines = (progressLines[kind] ?? ["working…"]).map((l) => l.replace("{p}", target.replace("/", "-")))
+  let i = 0
+  const t = setInterval(() => {
+    if (i < steps) {
+      a.progress = lines[i % lines.length]
+      i++
+      activityStale(a.id)
+      return
+    }
+    clearInterval(t)
+    const r = end()
+    a.finished = new Date().toISOString()
+    a.progress = undefined
+    a.outcome = r.error ? "failed" : "ok"
+    a.error = r.error
+    a.message = r.error ? undefined : r.message
+    activityStale(a.id)
+  }, 1200)
+  return a
+}
+
+function activityStale(id: string) {
+  stale("activity", ["/api/activity", `/api/activity/${id}`])
+}
+
+function activityList() {
+  const running = acts.filter((a) => a.outcome === "running").reverse()
+  const done = acts.filter((a) => a.outcome !== "running")
+  return { entries: [...running, ...done].slice(0, 200), running: running.length }
+}
 const streams = new Set<ServerResponse>()
 // The extension popup's stream (/api/events): a whole snapshot per change.
 const snapStreams = new Set<ServerResponse>()
@@ -304,6 +417,11 @@ async function handle(req: IncomingMessage, res: ServerResponse): Promise<boolea
   const url = new URL(req.url ?? "/", "http://mock")
   const path = url.pathname
   if (path === "/__mock") {
+    const act = url.searchParams.get("activity")
+    if (act === "empty") acts = []
+    if (act === "sample") acts = sampleActs()
+    if (act === "busy") startAct("wake", "docs-site/new-nav", "extension", 1000, () => ({ message: "docs-site/new-nav is awake" }))
+    if (act) activityStale("x")
     const s = url.searchParams.get("s") as Scenario | null
     if (s) {
       scenario = s
@@ -316,7 +434,7 @@ async function handle(req: IncomingMessage, res: ServerResponse): Promise<boolea
     res.setHeader("Content-Type", "text/javascript")
     res.setHeader("Cache-Control", "no-cache")
     res.end(
-      `(function(){var t=${JSON.stringify(theme)};var d=t==="dark"||(t==="system"&&window.matchMedia("(prefers-color-scheme: dark)").matches);var e=document.documentElement;e.classList.toggle("dark",d);e.dataset.theme=t;e.style.colorScheme=d?"dark":"light"})();`,
+      `(function(){var t=${JSON.stringify(settings.theme)};var d=t==="dark"||(t==="system"&&window.matchMedia("(prefers-color-scheme: dark)").matches);var e=document.documentElement;e.classList.toggle("dark",d);e.dataset.theme=t;e.style.colorScheme=d?"dark":"light"})();`,
     )
     return true
   }
@@ -333,12 +451,48 @@ async function handle(req: IncomingMessage, res: ServerResponse): Promise<boolea
   if (path === "/api/session") return (json(res, 200, { signed_in: true, via: "cookie", version: "mock" }), true)
   if (path === "/api/settings") {
     if (method === "PUT") {
-      const b = JSON.parse((await readBody(req)) || "{}") as { theme?: string }
+      const b = JSON.parse((await readBody(req)) || "{}") as Partial<typeof settings>
       if (b.theme && !["light", "dark", "system"].includes(b.theme)) return (json(res, 400, { error: "theme is light, dark or system" }), true)
-      if (b.theme) theme = b.theme
+      if (b.sleep_after !== undefined && !/^(off|0|(\d+(h|m))+)$/.test(b.sleep_after))
+        return (json(res, 400, { error: `sleep_after "${b.sleep_after}": give a duration like 30m or 4h, or off` }), true)
+      settings = { ...settings, ...b }
+      if (settings.sleep_after === "0") settings.sleep_after = "off"
       stale("settings", ["/api/settings"])
     }
-    return (json(res, 200, { theme }), true)
+    return (json(res, 200, settings), true)
+  }
+  if (path === "/api/activity") return (json(res, 200, activityList()), true)
+  if (path.startsWith("/api/activity/")) {
+    const a = acts.find((x) => x.id === path.slice("/api/activity/".length))
+    return (a ? json(res, 200, a) : json(res, 404, { error: "no such activity (the log is kept while the service runs)" }), true)
+  }
+  if (path === "/api/pairing" && method === "GET") return (json(res, 200, { browsers, pending }), true)
+  if (path === "/api/pairing/code" && method === "POST") {
+    const abc = "ABCDEFGHJKMNPQRSTUVWXYZ23456789"
+    const pick = () => abc[Math.floor(Math.random() * abc.length)]
+    const code = `${pick()}${pick()}${pick()}${pick()}-${pick()}${pick()}${pick()}${pick()}`
+    pending++
+    setTimeout(() => {
+      pending = Math.max(0, pending - 1)
+      browsers.push({
+        id: Math.random().toString(16).slice(2, 8),
+        name: "Chrome · Home",
+        origin: "chrome-extension://ljcdbmhjjdimgnpdkfaaehmmomlnkdee",
+        store: true,
+        created: new Date().toISOString(),
+      })
+      stale("pairing", ["/api/pairing"])
+    }, 8000)
+    stale("pairing", ["/api/pairing"])
+    return (json(res, 200, { code, expires: new Date(Date.now() + 5 * 60_000).toISOString() }), true)
+  }
+  const unpair = /^\/api\/pairing\/([^/]+)$/.exec(path)
+  if (unpair && method === "DELETE") {
+    const i = browsers.findIndex((b) => b.id === decodeURIComponent(unpair[1]))
+    if (i < 0) return (json(res, 404, { error: `no paired client with ID ${unpair[1]} (see \`alm pv pair ls\`)` }), true)
+    browsers.splice(i, 1)
+    stale("pairing", ["/api/pairing"])
+    return (json(res, 200, { removed: unpair[1] }), true)
   }
   if (path === "/api/app/events") {
     res.statusCode = 200
@@ -426,21 +580,34 @@ async function handle(req: IncomingMessage, res: ServerResponse): Promise<boolea
       return (json(res, 202, { action: id }), true)
     }
     if (method === "POST" && rest) {
-      const to: Record<string, string> = { stop: "stopped", start: "running", sleep: "sleeping", wake: "running" }
-      if (!(rest in to)) return (json(res, 404, { error: `unknown action "${rest}"` }), true)
-      await new Promise((r) => setTimeout(r, 800))
-      p.state = to[rest]
-      for (const s of p.services) if (s.state !== "missing") s.state = p.state === "running" ? "running" : "exited"
-      stale("previews", ["/api/previews", `/api/previews/${p.id}`])
-      return (json(res, 200, { message: `${p.id} ${to[rest]}` }), true)
+      const action = rest
+      const to: Record<string, string> = { stop: "stopped", start: "running", sleep: "sleeping", wake: "running", restart: "running" }
+      if (!(action in to)) return (json(res, 404, { error: `unknown action "${action}"` }), true)
+      const busy = acts.find((a) => a.target === p.id && a.outcome === "running")
+      if (busy) return (json(res, 409, { error: `${p.id} is busy: ${busy.kind} is running`, activity: busy.id }), true)
+      let finish: (r: { message?: string; error?: string }) => void = () => {}
+      const done = new Promise<{ message?: string; error?: string }>((ok) => (finish = ok))
+      const act = startAct(action, p.id, "app", action === "wake" || action === "restart" ? 4 : 2, () => {
+        const r =
+          p.id === "shop/legacy-cart" && (action === "start" || action === "restart")
+            ? { error: "docker compose start: Bind for 0.0.0.0:5432 failed: port is already allocated" }
+            : { message: `${p.id} ${action === "wake" ? "is awake" : to[action]}` }
+        if (!r.error) {
+          p.state = to[action]
+          for (const s of p.services) if (s.state !== "missing") s.state = p.state === "running" ? "running" : "exited"
+          stale("previews", ["/api/previews", `/api/previews/${p.id}`])
+        }
+        finish(r)
+        return r
+      })
+      const idOf = act.id
+      if (url.searchParams.get("wait") === "0") return (json(res, 202, { activity: idOf, running: true }), true)
+      const r = await done
+      if (r.error) return (json(res, 500, { error: r.error, activity: idOf }), true)
+      return (json(res, 200, { message: r.message, activity: idOf }), true)
     }
   }
   if (path === "/api/shared" && method === "GET") return (json(res, 200, sharedRows()), true)
-  const la = /^\/api\/long\/(.+)$/.exec(path)
-  if (la) {
-    const a = actions.get(decodeURIComponent(la[1]))
-    return (a ? json(res, 200, a) : json(res, 404, { error: "no such action (the service may have restarted)" }), true)
-  }
   const sa = /^\/api\/shared\/([^/]+)\/([^/]+)\/([^/]+)\/([^/]+)$/.exec(path)
   if (sa && method === "POST") {
     const provider = `${decodeURIComponent(sa[1])}/${decodeURIComponent(sa[2])}`
@@ -465,17 +632,10 @@ async function handle(req: IncomingMessage, res: ServerResponse): Promise<boolea
 }
 
 function startAction(kind: string, target: string, title: string, ms: number, fn: () => { message?: string; error?: string }) {
-  const id = `a${++actionN}`
-  const a: LongA = { id, kind, target, title, state: "running", message: "", error: "", started: new Date().toISOString() }
-  actions.set(id, a)
-  setTimeout(() => {
-    const r = fn()
-    a.ended = new Date().toISOString()
-    a.state = r.error ? "failed" : "done"
-    a.message = r.message ?? ""
-    a.error = r.error ?? ""
-  }, ms)
-  return id
+  // Runs as an activity entry, like the real service's long actions.
+  const a = startAct(kind, target, "app", Math.max(1, Math.round(ms / 1200)), fn)
+  a.title = title
+  return a.id
 }
 
 function sharedRows() {

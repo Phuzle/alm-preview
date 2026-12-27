@@ -1,13 +1,17 @@
-import { Activity, Boxes, Monitor, Moon, Search, Settings, Share2, Sun } from "lucide-react"
-import { useEffect, useRef, type ReactNode } from "react"
+import { Activity, Boxes, Monitor, Moon, Plus, Search, Settings, Share2, Sun } from "lucide-react"
+import { useEffect, useRef, useState, type ReactNode } from "react"
+import { Button } from "@/components/ui/button"
 import { Kbd } from "@/components/ui/kbd"
-import type { SharedService, Snapshot } from "@/lib/api-types"
+import type { ActivityList, Settings as SettingsT, SharedService, Snapshot } from "@/lib/api-types"
 import { useLive } from "@/lib/live-context"
 import { queryClient, useApi } from "@/lib/query"
 import { useRouter } from "@/lib/router-context"
+import { useShortcuts } from "@/lib/use-shortcuts"
 import { useTheme, type Theme } from "@/lib/theme-context"
 import { cn } from "@/lib/utils"
+import { ActivityPill } from "./activity-pill"
 import { Link } from "./router"
+import { NewPreviewDialog, ShortcutsDialog } from "./shortcuts"
 import { Logo } from "./state"
 
 function NavItem({ to, icon, label, count, active }: { to: string; icon: ReactNode; label: string; count?: string; active: boolean }) {
@@ -97,31 +101,24 @@ export function StatusPill() {
   )
 }
 
-/** Focuses the page's search on "/" unless something is being typed. */
-function useSlash(input: React.RefObject<HTMLInputElement | null>) {
-  useEffect(() => {
-    const on = (e: KeyboardEvent) => {
-      if (e.key !== "/" || e.metaKey || e.ctrlKey || e.altKey) return
-      const t = e.target as HTMLElement | null
-      if (t && (t.isContentEditable || ["INPUT", "TEXTAREA", "SELECT"].includes(t.tagName))) return
-      // A page's own search (the log filter) comes first.
-      const own = document.querySelector<HTMLInputElement>("[data-page-search]")
-      const target = own ?? input.current
-      if (!target) return
-      e.preventDefault()
-      target.focus()
-      target.select()
-    }
-    window.addEventListener("keydown", on)
-    return () => window.removeEventListener("keydown", on)
-  }, [input])
+/** Focuses the page's own search (the log filter) or the top bar's. */
+function focusSearch(input: HTMLInputElement | null): boolean {
+  const target = document.querySelector<HTMLInputElement>("[data-page-search]") ?? input
+  if (!target) return false
+  target.focus()
+  target.select()
+  return true
 }
 
 export function Shell({ children }: { children: ReactNode }) {
   const { pathname, search, navigate } = useRouter()
   const list = useApi<Snapshot>("/api/previews")
+  const activity = useApi<ActivityList>("/api/activity")
+  const settings = useApi<SettingsT>("/api/settings")
+  const keys = settings.data?.shortcuts ?? true
   const input = useRef<HTMLInputElement>(null)
-  useSlash(input)
+  const [dialog, setDialog] = useState<"new" | "help" | null>(null)
+  useShortcuts(keys, { search: () => focusSearch(input.current), new: () => setDialog("new"), help: () => setDialog("help") })
   const rows = list.data?.previews ?? []
   // Shared services (W1c) follow their previews: the event stream names
   // /api/previews when one changes, so read them again then.
@@ -149,7 +146,13 @@ export function Shell({ children }: { children: ReactNode }) {
         <nav aria-label="Sections" className="flex flex-col gap-1">
           <NavItem to="/" icon={<Boxes />} label="Previews" count={list.data ? String(rows.length) : undefined} active={section === "previews"} />
           <NavItem to="/shared" icon={<Share2 />} label="Shared services" count={sharedList.data ? String(shared) : undefined} active={section === "shared"} />
-          <NavItem to="/activity" icon={<Activity />} label="Activity" count="0" active={section === "activity"} />
+          <NavItem
+            to="/activity"
+            icon={<Activity />}
+            label="Activity"
+            count={activity.data?.running ? `${activity.data.running} running` : undefined}
+            active={section === "activity"}
+          />
           <NavItem to="/settings" icon={<Settings />} label="Settings" active={section === "settings"} />
         </nav>
         <div className="hidden grow md:block" />
@@ -161,7 +164,7 @@ export function Shell({ children }: { children: ReactNode }) {
       </aside>
       <div className="flex min-w-0 grow flex-col">
         <header className="flex flex-wrap items-center gap-3 px-4 pt-4 md:px-7">
-          <label className="flex h-9 max-w-md min-w-0 flex-[1_1_280px] items-center gap-2 rounded-lg border bg-card px-3 text-muted-foreground focus-within:ring-2 focus-within:ring-ring/50">
+          <label className="flex h-9 max-w-md min-w-0 flex-[1_1_200px] items-center gap-2 rounded-lg border bg-card px-3 text-muted-foreground focus-within:ring-2 focus-within:ring-ring/50">
             <Search className="size-3.5" aria-hidden="true" />
             <input
               ref={input}
@@ -181,11 +184,19 @@ export function Shell({ children }: { children: ReactNode }) {
               }}
               className="min-w-0 grow bg-transparent text-[13px] text-foreground outline-none placeholder:text-muted-foreground"
             />
-            <Kbd>/</Kbd>
+            {keys && <Kbd>/</Kbd>}
           </label>
           <span className="grow" />
+          <ActivityPill />
           <StatusPill />
+          <Button size="lg" aria-label="New preview" onClick={() => setDialog("new")} className="bg-indigo-600 text-white hover:bg-indigo-500">
+            <Plus aria-hidden="true" />
+            <span className="hidden xl:inline">New preview</span>
+            {keys && <Kbd className="bg-white/20 text-white">N</Kbd>}
+          </Button>
         </header>
+        <NewPreviewDialog open={dialog === "new"} onOpenChange={(o) => setDialog(o ? "new" : null)} />
+        <ShortcutsDialog open={dialog === "help"} onOpenChange={(o) => setDialog(o ? "help" : null)} enabled={keys} />
         <main className="flex min-w-0 grow flex-col gap-5 px-4 pt-5 pb-10 md:px-7">{children}</main>
       </div>
     </div>

@@ -332,7 +332,8 @@ func events(t *testing.T, ts *httptest.Server, path string, h map[string]string)
 func TestAppEvents(t *testing.T) {
 	old, oldPing := PollEvery, AppPingEvery
 	PollEvery, AppPingEvery = 30*time.Millisecond, 200*time.Millisecond
-	defer func() { PollEvery, AppPingEvery = old, oldPing }()
+	// Restored after the server closes (cleanups run last-in first-out).
+	t.Cleanup(func() { PollEvery, AppPingEvery = old, oldPing })
 	s, f, ts := setupApp(t)
 	h := map[string]string{"Cookie": SessionCookie + "=" + signIn(t, s, ts), "Sec-Fetch-Site": "same-origin"}
 	next, stop := events(t, ts, "/api/app/events", h)

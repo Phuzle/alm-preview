@@ -19,8 +19,9 @@ import (
 // roots are the answers the web app reads; types they use come along.
 var roots = []any{
 	api.Snapshot{}, api.Stale{}, api.Settings{}, api.SessionInfo{}, api.LogEvent{},
+	api.ActivityList{}, api.ActionResult{}, api.PairingInfo{}, api.PairCode{},
 	preview.Status{}, preview.Row{},
-	preview.RemovePlan{}, preview.SharedService{}, api.LongAction{}, api.LongStarted{}, // W1c
+	preview.RemovePlan{}, preview.SharedService{}, api.LongStarted{}, // W1c
 }
 
 func main() {

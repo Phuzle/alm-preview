@@ -377,8 +377,23 @@ the dashboard itself (`Sec-Fetch-Site: same-origin` for reads, an exact
 `Origin: https://preview.localhost` for every change). Sessions are kept as
 hashes in `sessions.json` in the plugin's home.
 
-The theme (Light, Dark or System) is kept by the API in `settings.json`, so
-the extension's popup can share it. Logs come from
+Settings (`/settings`) holds the theme (Light, Dark or System), the page
+banner on or off (the extension reads it), the autosleep default (the same
+value as `alm pv autosleep AFTER`, kept in `config.json`), single-key
+shortcuts on or off (`/` search, `N` new preview, `?` the list of shortcuts),
+the paired browsers and a link to Shared services. Theme, banner and
+shortcuts are kept by the API in `settings.json`, so the extension's popup
+shares them.
+
+Long actions (start, stop, restart, sleep, wake, use) run in the service, not
+in the request: closing the dashboard or the popup doesn't stop one. Each is
+an entry on the Activity page (`/activity`) with the latest line of its
+output while it runs, then how it ended; the top bar shows a running one as
+a pill. Autosleep and a request waking a sleeping preview show there too.
+The list lives in the service's memory (the last 200 entries) and starts
+empty when the service restarts.
+
+Logs come from
 `docker compose logs --timestamps`: the last 500 lines first, at most 2,000
 kept, following new ones while the tab is visible; after a reconnect the
 stream goes on from the last line's time and says so. Errors are guessed from
@@ -397,7 +412,8 @@ bun run dev        # against the real service at https://preview.localhost
 ```
 
 With the mock, `/__mock?s=docker-unknown` (or `api-gone`, `signed-out`,
-`normal`) switches what it answers. With `bun run dev`, sign in with
+`normal`) switches what it answers, and `/__mock?activity=busy` starts a
+long wake (`empty` and `sample` reset the activity list). With `bun run dev`, sign in with
 `alm pv dashboard --print` and open the link with `http://localhost:5173` in
 place of `https://preview.localhost`. `bun test src` runs the logic's tests,
 and `go generate ./internal/api` rewrites `web/src/lib/api-types.ts` from the
@@ -447,13 +463,16 @@ The API accepts requests only from those two extension IDs. To allow another
 one, such as a build with a different key, set `ALM_PREVIEW_ORIGINS`
 (comma-separated `chrome-extension://ID` values) in the service's environment.
 
-To pair it, run `alm pv pair` and type the code it prints into the popup. A
-code works once, for five minutes; five wrong codes void every code waiting.
-`alm pv pair ls` lists paired browsers and `alm pv pair rm ID` (or `--all`)
-revokes them. Tokens are stored only as hashes. Pairing and every change need the
+To pair it, click **Pair another** under Paired browsers in the dashboard's
+Settings (or run `alm pv pair`) and type the code it shows into the popup.
+The dialog says when the browser has paired. A code works once, for five
+minutes; five wrong codes void every code waiting. The same list removes a
+paired browser, as do `alm pv pair ls` and `alm pv pair rm ID` (or `--all`). Tokens are stored only as hashes. Pairing and every change need the
 extension's `Origin`; Chrome leaves `Origin` off an extension's GETs, so
-those are let through on `Sec-Fetch-Site: none` with a token. Pairing is terminal-only on purpose: there is no MCP
-tool for it.
+those are let through on `Sec-Fetch-Site: none` with a token. Codes come
+only from the terminal or from the signed-in dashboard (its session cookie
+and exact `Origin`); a paired extension can't make codes or unpair other
+browsers, and there is no MCP tool for pairing.
 
 What it does:
 

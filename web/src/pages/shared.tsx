@@ -33,9 +33,9 @@ function Running({ id, onEnd }: { id: string; onEnd: () => void }) {
   const a = useLongAction(id)
   useEffect(() => {
     const d = a.data
-    if (!d || d.state === "running") return
-    if (d.state === "done") toast.success(d.message.split("\n")[0] || d.title)
-    else toast.error(`${d.title}: ${d.error}`)
+    if (!d || d.outcome === "running") return
+    if (d.outcome === "ok") toast.success((d.message ?? "").split("\n")[0] || d.title || "Done")
+    else toast.error(`${d.title ?? d.kind}: ${d.error ?? "failed"}`)
     queryClient.invalidateQueries({ queryKey: ["/api/shared"] })
     queryClient.invalidateQueries({ queryKey: ["/api/previews"] })
     onEnd()

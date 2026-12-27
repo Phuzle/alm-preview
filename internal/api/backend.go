@@ -21,6 +21,16 @@ func (b Envs) env() *preview.Env {
 	return &preview.Env{Home: b.Home, Out: &bytes.Buffer{}, WakePort: b.WakePort}
 }
 
+// envFor is env for an action: what its commands print becomes the
+// activity's progress line (WithProgress), when ctx has one.
+func (b Envs) envFor(ctx context.Context) *preview.Env {
+	e := b.env()
+	if w := ProgressWriter(ctx); w != nil {
+		e.Out = w
+	}
+	return e
+}
+
 func (b Envs) List(ctx context.Context, memory bool) ([]preview.Row, error) {
 	return b.env().List(ctx, "", memory)
 }
@@ -33,9 +43,13 @@ func (b Envs) Logs(ctx context.Context, id, service string, tail int) (string, e
 	err := b.env().Logs(ctx, id, service, false, tail, &out)
 	return out.String(), err
 }
-func (b Envs) Start(ctx context.Context, id string) (string, error) { return b.env().Start(ctx, id) }
-func (b Envs) Stop(ctx context.Context, id string) (string, error)  { return b.env().Stop(ctx, id) }
-func (b Envs) Use(ctx context.Context, id string) (string, error)   { return b.env().Use(ctx, id) }
+func (b Envs) Start(ctx context.Context, id string) (string, error) {
+	return b.envFor(ctx).Start(ctx, id)
+}
+func (b Envs) Stop(ctx context.Context, id string) (string, error) {
+	return b.envFor(ctx).Stop(ctx, id)
+}
+func (b Envs) Use(ctx context.Context, id string) (string, error) { return b.envFor(ctx).Use(ctx, id) }
 
 // Down always takes two calls, data or not: the popup shows the list first.
 func (b Envs) Down(ctx context.Context, id string, volumes bool, token string) (*preview.DownResult, error) {
@@ -51,9 +65,13 @@ func (b Envs) Unroute(ctx context.Context, rules []string) ([]state.Rule, error)
 	return b.env().RouteRemove(ctx, "", rules)
 }
 
-func (b Envs) Sleep(ctx context.Context, id string) (string, error) { return b.env().Sleep(ctx, id) }
-func (b Envs) Wake(ctx context.Context, id string) (string, error)  { return b.env().Wake(ctx, id) }
-func (b Envs) Rewake(ctx context.Context) []string                  { return b.env().Rewake(ctx) }
+func (b Envs) Sleep(ctx context.Context, id string) (string, error) {
+	return b.envFor(ctx).Sleep(ctx, id)
+}
+func (b Envs) Wake(ctx context.Context, id string) (string, error) {
+	return b.envFor(ctx).Wake(ctx, id)
+}
+func (b Envs) Rewake(ctx context.Context) []string { return b.env().Rewake(ctx) }
 
 func (b Envs) WakeTarget(host, path string, header, cookie func(string) string) (string, string) {
 	st, err := (state.Store{Home: b.Home}).Load()

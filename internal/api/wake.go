@@ -2,6 +2,7 @@ package api
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"html"
 	"net"
@@ -195,6 +196,12 @@ func (s *Server) sleepLoop(ctx context.Context, logf func(string, ...any)) {
 		for _, r := range rows {
 			if r.Verdict == "slept" || r.Verdict == "failed" {
 				logf("autosleep %s: %s: %s", r.ID, r.Verdict, r.Detail)
+				var err error
+				msg := "autosleep: " + r.Detail
+				if r.Verdict == "failed" {
+					err, msg = errors.New("autosleep: "+r.Detail), ""
+				}
+				s.Activity.Record(KindSleep, r.ID, WhoService, time.Now(), msg, err)
 				s.events.poke()
 			}
 		}

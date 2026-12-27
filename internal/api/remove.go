@@ -39,7 +39,6 @@ func (s *Server) routesW1c(m *http.ServeMux) {
 	m.HandleFunc("POST /api/previews/{project}/{slug}/remove", s.authed(appOnly(s.removeRun)))
 	m.HandleFunc("GET /api/shared", s.authed(appOnly(s.shared)))
 	m.HandleFunc("POST /api/shared/{project}/{slug}/{service}/{action}", s.authed(appOnly(s.sharedAction)))
-	m.HandleFunc("GET /api/long/{id}", s.authed(appOnly(s.longAction)))
 }
 
 // appOnly refuses the extension's token: authed leaves it in the context.

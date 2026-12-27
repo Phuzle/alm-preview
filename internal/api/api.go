@@ -71,7 +71,9 @@ type Server struct {
 	Home    string // ALM_PLUGIN_HOME, for the unpacked extension's version
 	App     fs.FS  // the web app's build (web.App()); nil or empty shows how to build it
 
-	Long LongRunner // long actions (remove, shared services); W1d's activity log at the merge
+	Long LongRunner // long actions (remove, shared services): the activity log
+	// Activity is the log of long actions (activity.go); New makes it.
+	Activity *ActivityLog
 
 	events *hub
 	waker  *waker
@@ -81,12 +83,18 @@ type Server struct {
 func New(b Backend, home string, origins []string, version string) *Server {
 	s := &Server{Backend: b, Pairing: pairing.Store{Home: home}, Origins: origins, Version: version, Home: home}
 	s.events = newHub(s.snapshot)
-	s.Long = newMemRunner(nil)
+	s.Activity = NewActivityLog(s.events.stale)
+	s.Long = s.Activity
 	if sl, ok := b.(Sleeper); ok {
+		// A request on a sleeping preview's address wakes it: the service
+		// itself started that.
 		s.waker = newWaker(func(id string) (string, error) {
-			ctx, cancel := context.WithTimeout(context.Background(), ActionTimeout)
+			e := s.Activity.Start(KindWake, id, WhoService)
+			ctx, cancel := context.WithTimeout(WithProgress(context.Background(), e.Progress), ActionTimeout)
 			defer cancel()
-			return sl.Wake(ctx, id)
+			msg, err := sl.Wake(ctx, id)
+			e.Finish(msg, err)
+			return msg, err
 		}, s.events.poke)
 	}
 	return s
@@ -108,6 +116,11 @@ func (s *Server) Handler() http.Handler {
 	m.HandleFunc("POST /api/logout", s.logout)
 	m.HandleFunc("GET /api/settings", s.authed(s.getSettings))
 	m.HandleFunc("PUT /api/settings", s.authed(s.putSettings))
+	m.HandleFunc("GET /api/pairing", s.authed(s.pairingList))
+	m.HandleFunc("POST /api/pairing/code", s.authed(s.appOnly(s.pairingCode)))
+	m.HandleFunc("DELETE /api/pairing/{id}", s.authed(s.appOnly(s.pairingRemove)))
+	m.HandleFunc("GET /api/activity", s.authed(s.activityList))
+	m.HandleFunc("GET /api/activity/{id}", s.authed(s.activityOne))
 	m.HandleFunc("GET /api/previews", s.authed(s.previews))
 	m.HandleFunc("GET /api/previews/{project}/{slug}", s.authed(s.status))
 	m.HandleFunc("GET /api/previews/{project}/{slug}/logs", s.authed(s.logs))
@@ -273,6 +286,7 @@ func (s *Server) pair(w http.ResponseWriter, r *http.Request) {
 		fail(w, http.StatusInternalServerError, err)
 		return
 	}
+	s.events.stale(Stale{Kind: "pairing", Paths: []string{"/api/pairing"}})
 	reply(w, map[string]any{"id": t.ID, "name": t.Name, "token": secret})
 }
 
@@ -282,6 +296,7 @@ func (s *Server) unpair(w http.ResponseWriter, r *http.Request) {
 		fail(w, http.StatusInternalServerError, err)
 		return
 	}
+	s.events.stale(Stale{Kind: "pairing", Paths: []string{"/api/pairing"}})
 	reply(w, map[string]any{"removed": t.ID})
 }
 
@@ -341,56 +356,75 @@ func (s *Server) logs(w http.ResponseWriter, r *http.Request) {
 	reply(w, map[string]string{"text": text})
 }
 
+// action is POST /api/previews/{project}/{slug}/{action}. Every action but
+// down runs in the service as an activity (runAction): the answer carries
+// its ID, and ?wait=0 answers at once. down keeps its two calls (the first
+// only lists what would go) and answers when done.
 func (s *Server) action(w http.ResponseWriter, r *http.Request) {
 	id := pathID(r)
+	act := r.PathValue("action")
+	sl, sleeps := s.Backend.(Sleeper)
+	var fn func(ctx context.Context, e *Entry) (string, error)
+	switch act {
+	case KindStart:
+		fn = func(ctx context.Context, e *Entry) (string, error) { return s.Backend.Start(ctx, id) }
+	case KindStop:
+		fn = func(ctx context.Context, e *Entry) (string, error) { return s.Backend.Stop(ctx, id) }
+	case KindRestart:
+		fn = func(ctx context.Context, e *Entry) (string, error) {
+			e.Progress("stopping…")
+			if _, err := s.Backend.Stop(ctx, id); err != nil {
+				return "", err
+			}
+			s.events.poke()
+			e.Progress("starting…")
+			msg, err := s.Backend.Start(ctx, id)
+			if err != nil {
+				return "", err
+			}
+			return strings.Replace(msg, "started", "restarted", 1), nil
+		}
+	case KindUse:
+		fn = func(ctx context.Context, e *Entry) (string, error) { return s.Backend.Use(ctx, id) }
+	case KindSleep, KindWake:
+		if !sleeps {
+			fail(w, http.StatusNotFound, fmt.Errorf("unknown action %q", act))
+			return
+		}
+		if act == KindSleep {
+			fn = func(ctx context.Context, e *Entry) (string, error) { return sl.Sleep(ctx, id) }
+		} else {
+			fn = func(ctx context.Context, e *Entry) (string, error) { return sl.Wake(ctx, id) }
+		}
+	case "down":
+		s.down(w, r, id)
+		return
+	default:
+		fail(w, http.StatusNotFound, fmt.Errorf("unknown action %q", act))
+		return
+	}
+	s.runAction(w, r, act, id, fn)
+}
+
+// down is the remove flow's two calls (W1c moves it onto the activity log).
+func (s *Server) down(w http.ResponseWriter, r *http.Request, id string) {
 	ctx, cancel := context.WithTimeout(context.Background(), ActionTimeout)
 	defer cancel()
 	defer s.events.poke()
-	var msg string
-	var err error
-	switch r.PathValue("action") {
-	case "start":
-		msg, err = s.Backend.Start(ctx, id)
-	case "stop":
-		msg, err = s.Backend.Stop(ctx, id)
-	case "use":
-		msg, err = s.Backend.Use(ctx, id)
-	case "sleep", "wake":
-		sl, ok := s.Backend.(Sleeper)
-		if !ok {
-			fail(w, http.StatusNotFound, fmt.Errorf("unknown action %q", r.PathValue("action")))
-			return
-		}
-		if r.PathValue("action") == "sleep" {
-			msg, err = sl.Sleep(ctx, id)
-		} else {
-			msg, err = sl.Wake(ctx, id)
-		}
-	case "down":
-		var in struct {
-			Volumes bool   `json:"volumes"`
-			Token   string `json:"token"`
-		}
-		if err := readJSON(r, &in); err != nil {
-			fail(w, http.StatusBadRequest, err)
-			return
-		}
-		res, err := s.Backend.Down(ctx, id, in.Volumes, in.Token)
-		if err != nil {
-			fail(w, statusOf(err), err)
-			return
-		}
-		reply(w, res)
-		return
-	default:
-		fail(w, http.StatusNotFound, fmt.Errorf("unknown action %q", r.PathValue("action")))
+	var in struct {
+		Volumes bool   `json:"volumes"`
+		Token   string `json:"token"`
+	}
+	if err := readJSON(r, &in); err != nil {
+		fail(w, http.StatusBadRequest, err)
 		return
 	}
+	res, err := s.Backend.Down(ctx, id, in.Volumes, in.Token)
 	if err != nil {
 		fail(w, statusOf(err), err)
 		return
 	}
-	reply(w, map[string]string{"message": msg})
+	reply(w, res)
 }
 
 func (s *Server) routes(w http.ResponseWriter, r *http.Request) {

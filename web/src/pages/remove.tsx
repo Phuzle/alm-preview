@@ -47,9 +47,9 @@ export default function RemovePage({ project, slug }: { project: string; slug: s
 
   useEffect(() => {
     const a = long.data
-    if (!a || a.state === "running") return
+    if (!a || a.outcome === "running") return
     queryClient.invalidateQueries({ queryKey: ["/api/previews"] })
-    if (a.state === "done") {
+    if (a.outcome === "ok") {
       toast.success(a.message || `Removed ${id}`)
       navigate("/", { replace: true })
     } else {
@@ -58,7 +58,7 @@ export default function RemovePage({ project, slug }: { project: string; slug: s
     }
   }, [long.data, id, navigate, base])
 
-  const failed = long.data?.state === "failed" ? long.data.error || "The removal failed." : ""
+  const failed = long.data?.outcome === "failed" ? long.data.error || "The removal failed." : ""
   const running = action !== null && !failed
   const why = refusal || failed
   // The API's sentences start lowercase (they also go to the CLI).
