@@ -71,6 +71,8 @@ type Server struct {
 	Home    string // ALM_PLUGIN_HOME, for the unpacked extension's version
 	App     fs.FS  // the web app's build (web.App()); nil or empty shows how to build it
 
+	Long LongRunner // long actions (remove, shared services); W1d's activity log at the merge
+
 	events *hub
 	waker  *waker
 }
@@ -79,6 +81,7 @@ type Server struct {
 func New(b Backend, home string, origins []string, version string) *Server {
 	s := &Server{Backend: b, Pairing: pairing.Store{Home: home}, Origins: origins, Version: version, Home: home}
 	s.events = newHub(s.snapshot)
+	s.Long = newMemRunner(nil)
 	if sl, ok := b.(Sleeper); ok {
 		s.waker = newWaker(func(id string) (string, error) {
 			ctx, cancel := context.WithTimeout(context.Background(), ActionTimeout)
@@ -115,6 +118,7 @@ func (s *Server) Handler() http.Handler {
 	m.HandleFunc("POST /api/routes/remove", s.authed(s.removeRoutes))
 	m.HandleFunc("GET /api/events", s.authed(s.stream))
 	m.HandleFunc("GET /api/app/events", s.authed(s.appStream))
+	s.routesW1c(m)
 	api := s.guard(m)
 	app := http.HandlerFunc(s.serveApp)
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {

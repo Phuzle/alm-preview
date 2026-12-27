@@ -13,7 +13,8 @@ import { SignInPage } from "@/pages/sign-in"
 
 const PreviewsPage = lazy(() => import("@/pages/previews"))
 const PreviewPage = lazy(() => import("@/pages/preview"))
-const SharedPage = lazy(() => import("@/pages/placeholders").then((m) => ({ default: m.SharedPage })))
+const RemovePage = lazy(() => import("@/pages/remove"))
+const SharedPage = lazy(() => import("@/pages/shared"))
 const ActivityPage = lazy(() => import("@/pages/placeholders").then((m) => ({ default: m.ActivityPage })))
 const SettingsPage = lazy(() => import("@/pages/placeholders").then((m) => ({ default: m.SettingsPage })))
 const NotFoundPage = lazy(() => import("@/pages/placeholders").then((m) => ({ default: m.NotFoundPage })))
@@ -25,13 +26,19 @@ function Page() {
   const route = match(pathname)
   useEffect(() => {
     document.title =
-      (route.page === "preview" ? `${route.project}/${route.slug}${route.tab === "overview" ? "" : ` · ${route.tab}`}` : titles[route.page]) + " · alm-preview"
+      (route.page === "preview"
+        ? `${route.project}/${route.slug}${route.tab === "overview" ? "" : ` · ${route.tab}`}`
+        : route.page === "remove"
+          ? `Remove ${route.project}/${route.slug}`
+          : titles[route.page]) + " · alm-preview"
   }, [route])
   switch (route.page) {
     case "previews":
       return <PreviewsPage />
     case "preview":
       return <PreviewPage project={route.project} slug={route.slug} tab={route.tab} />
+    case "remove":
+      return <RemovePage project={route.project} slug={route.slug} />
     case "shared":
       return <SharedPage />
     case "activity":

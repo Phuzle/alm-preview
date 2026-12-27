@@ -34,6 +34,8 @@ type Item struct {
 	Kind string `json:"kind"` // container, volume, image, link
 	Name string `json:"name"`
 	Size string `json:"size,omitempty"`
+	// Bytes is Size as a number, when Docker gave one (the web app's plan).
+	Bytes int64 `json:"bytes,omitempty"`
 }
 
 // Deletion is what `pv down` or `pv gc` will remove, per preview.
@@ -139,6 +141,9 @@ type DownOptions struct {
 	// TwoStep asks (two steps over MCP) even when no data goes: the
 	// browser extension confirms every removal with its list.
 	TwoStep bool
+	// Digest is the web app's: the hash of the list it showed. The removal
+	// goes ahead only if the list is still the same (ErrPlanChanged).
+	Digest string
 }
 
 // asks says whether a down needs a yes (or two steps): data goes, or the
@@ -152,7 +157,7 @@ func (e *Env) Down(ctx context.Context, key string, o DownOptions) (*DownResult,
 		return nil, err
 	}
 	sizes := map[string]string{}
-	if o.Volumes && len(p.Volumes) > 0 && o.Token == "" {
+	if o.Volumes && len(p.Volumes) > 0 && o.Token == "" && o.Digest == "" {
 		sizes = dock.VolumeSizes(ctx)
 	}
 	d, err := e.planDown(ctx, st, p, o.Volumes, sizes)
@@ -184,6 +189,11 @@ func (e *Env) confirmDeletion(ds []Deletion, action string, o DownOptions, ask b
 	text := Describe(ds)
 	digest := Digest(ds)
 	switch {
+	case o.Digest != "":
+		if o.Digest != digest {
+			return false, nil, ErrPlanChanged
+		}
+		return true, nil, nil
 	case o.MCP && !ask:
 		return true, nil, nil
 	case o.MCP && o.Token == "":

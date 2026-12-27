@@ -1,0 +1,61 @@
+// The Shared services page's logic (W1c): a word for each state, and the
+// confirm that names the previews an action affects.
+
+import type { SharedService } from "./api-types"
+import { classify, type StateLook } from "./states"
+
+/** The look of a shared service's container state (from SharedServices). */
+export function serviceLook(s: Pick<SharedService, "state" | "asleep">): StateLook {
+  const st = (s.state ?? "").trim()
+  if (s.asleep) return { kind: "asleep", word: "Asleep", detail: "" }
+  if (st === "" || st === "not known") return { kind: "unknown", word: "Not known", detail: "" }
+  if (st === "running" || st === "running, healthy") return { kind: "running", word: "Running", detail: "" }
+  if (st.includes("unhealthy")) return { kind: "failing", word: "Unhealthy", detail: st }
+  if (st.endsWith("starting")) return { kind: "starting", word: "Starting", detail: st }
+  if (st === "exited" || st.startsWith("exited")) return { kind: "stopped", word: "Stopped", detail: st }
+  if (st === "no container") return { kind: "stopped", word: "No container", detail: "" }
+  if (st === "down") return { kind: "down", word: "Down", detail: "" }
+  if (st.startsWith("restarting")) return { kind: "starting", word: "Restarting", detail: st }
+  return classify(st)
+}
+
+export type SharedAction = "sleep" | "wake" | "restart"
+
+/** Previews still using it (not removed). */
+export function activeUsers(s: SharedService): string[] {
+  return [...new Set([...(s.users ?? []).filter((u) => !u.state.startsWith("down")).map((u) => u.id), ...(s.wired ?? [])])]
+}
+
+/** Which actions to offer, and why one isn't (shown as text, never a bare disabled button). */
+export function actions(s: SharedService): { action: SharedAction; disabled: string }[] {
+  const look = serviceLook(s)
+  if (look.kind === "unknown") return [{ action: "restart", disabled: "Its state is not known" }]
+  if (s.asleep) return [{ action: "wake", disabled: "" }]
+  if (look.kind === "down" || look.word === "No container") return []
+  return [
+    { action: "restart", disabled: look.kind === "stopped" ? "It isn't running" : "" },
+    { action: "sleep", disabled: s.sleep_refused ? `Can't sleep: ${s.sleep_refused}` : "" },
+  ]
+}
+
+/** The confirm dialog's words for an action: who it affects, by name. */
+export function confirmText(s: SharedService, a: SharedAction): { title: string; body: string; button: string } {
+  const users = activeUsers(s)
+  const who = users.length === 0 ? "No preview uses it." : `${users.join(", ")} ${users.length === 1 ? "uses" : "use"} it.`
+  switch (a) {
+    case "restart":
+      return {
+        title: `Restart ${s.provider}'s ${s.service}?`,
+        body: `${who}${users.length ? " Until it is healthy again they lose it, then their on_attach hooks run again." : ""}`,
+        button: users.length ? `Restart, affecting ${users.length === 1 ? users[0] : `${users.length} previews`}` : "Restart",
+      }
+    case "sleep":
+      return {
+        title: `Put ${s.provider} to sleep?`,
+        body: `This stops all of ${s.provider}, not only ${s.service}. ${who} Its addresses wake it again.`,
+        button: `Sleep ${s.provider}`,
+      }
+    case "wake":
+      return { title: `Wake ${s.provider}?`, body: `This starts all of ${s.provider} and waits until it answers. ${who}`, button: `Wake ${s.provider}` }
+  }
+}

@@ -6,6 +6,7 @@ test("routes", () => {
   expect(match("/p/shop/checkout")).toEqual({ page: "preview", project: "shop", slug: "checkout", tab: "overview" })
   expect(match("/p/shop/checkout/logs")).toEqual({ page: "preview", project: "shop", slug: "checkout", tab: "logs" })
   expect(match("/p/shop/checkout/nope").page).toBe("notfound")
+  expect(match("/p/shop/checkout/remove")).toEqual({ page: "remove", project: "shop", slug: "checkout" })
   expect(match("/settings")).toEqual({ page: "settings" })
   expect(match("/p/a%20b/c")).toMatchObject({ project: "a b" })
   expect(match("/whatever").page).toBe("notfound")
