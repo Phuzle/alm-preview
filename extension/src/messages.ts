@@ -10,7 +10,9 @@ export type Message =
       header: { name: string; value: string; target: string } | null;
     }
   | { type: "snapshot"; snapshot: Snapshot }
-  | { type: "refresh" };
+  | { type: "refresh" }
+  // Open the dashboard at path (e.g. /p/shop/checkout/logs), reusing a tab.
+  | { type: "open-dashboard"; path?: string };
 
 export function send<T = any>(msg: Message): Promise<T> {
   return chrome.runtime.sendMessage(msg).then((r: any) => {

@@ -1,0 +1,9 @@
+/* The popup is 360 px wide; Chrome sizes it to its content up to 600 px tall. */
+body.popup {
+  width: 360px;
+  margin: 0;
+  background: var(--background);
+  color: var(--foreground);
+  font-family: var(--font-sans);
+  font-size: 14px;
+}

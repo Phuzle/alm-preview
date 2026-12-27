@@ -10,6 +10,17 @@ export class ApiError extends Error {
   }
 }
 
+/** Where requests go and with what. The app leaves this as is (same origin,
+ * session cookie); the extension's popup sets the API's address and its
+ * bearer token. */
+export const apiOptions: { base: string; token?: string } = { base: "" }
+
+function init(extra: Record<string, string>): RequestInit {
+  const headers: Record<string, string> = { Accept: "application/json", ...extra }
+  if (apiOptions.token) headers.Authorization = `Bearer ${apiOptions.token}`
+  return { credentials: apiOptions.token ? "omit" : "same-origin", headers, cache: "no-store" }
+}
+
 async function parse(res: Response): Promise<unknown> {
   const text = await res.text()
   let body: unknown
@@ -28,7 +39,7 @@ async function parse(res: Response): Promise<unknown> {
 export async function apiGet<T>(path: string, signal?: AbortSignal): Promise<T> {
   let res: Response
   try {
-    res = await fetch(path, { credentials: "same-origin", signal, headers: { Accept: "application/json" } })
+    res = await fetch(apiOptions.base + path, { ...init({}), signal })
   } catch (e) {
     if ((e as Error).name === "AbortError") throw e
     throw new ApiError(0, "the API doesn't answer")
@@ -39,10 +50,9 @@ export async function apiGet<T>(path: string, signal?: AbortSignal): Promise<T> 
 export async function apiSend<T>(method: "POST" | "PUT" | "DELETE", path: string, body?: unknown): Promise<T> {
   let res: Response
   try {
-    res = await fetch(path, {
+    res = await fetch(apiOptions.base + path, {
+      ...init({ "Content-Type": "application/json" }),
       method,
-      credentials: "same-origin",
-      headers: { "Content-Type": "application/json", Accept: "application/json" },
       body: body === undefined ? undefined : JSON.stringify(body),
     })
   } catch {

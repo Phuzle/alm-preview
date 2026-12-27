@@ -56,6 +56,12 @@ jobs:
       - uses: actions/setup-node@v7
         with:
           node-version: lts/*
+      # The popup is built from web/ (web/vite.popup.config.ts).
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: "1.5"
+      - run: bun install --frozen-lockfile
+        working-directory: web
       - run: npm ci --no-audit --no-fund
       - run: npm run typecheck
       - run: npm test

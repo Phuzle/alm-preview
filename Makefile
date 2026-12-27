@@ -21,5 +21,7 @@ link: build
 	alm plugins install ./ --link
 
 # The browser extension: load extension/dist as an unpacked extension.
+# Its popup is built from web/ with bun.
 extension:
+	cd web && bun install --frozen-lockfile
 	cd extension && npm install --no-audit --no-fund && npm run typecheck && npm test && npm run build

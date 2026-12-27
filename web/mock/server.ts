@@ -98,6 +98,9 @@ const previews: Pv[] = [
 let scenario: Scenario = (process.env.MOCK_SCENARIO as Scenario) || "normal"
 let theme = "system"
 const streams = new Set<ServerResponse>()
+// The extension popup's stream (/api/events): a whole snapshot per change.
+const snapStreams = new Set<ServerResponse>()
+const routes: Record<string, unknown>[] = []
 
 const slug = (p: Pv) => p.id.split("/")[1]
 const project = (p: Pv) => p.id.split("/")[0]
@@ -170,6 +173,15 @@ function json(res: ServerResponse, code: number, v: unknown) {
 function stale(kind: string, paths: string[]) {
   const msg = `event: stale\ndata: ${JSON.stringify({ kind, paths })}\n\n`
   for (const s of streams) s.write(msg)
+  if (kind === "previews") for (const s of snapStreams) s.write(`event: snapshot\ndata: ${JSON.stringify(snapshot())}\n\n`)
+}
+
+function snapshot() {
+  const hosts = previews.flatMap((p) =>
+    p.services.filter((s) => !s.internal).map((s) => ({ host: host(p, s), id: p.id, project: project(p), slug: slug(p), service: s.name, public: s.public })),
+  )
+  hosts.push({ host: "api.main.shop.localhost", id: "shop/main", project: "shop", slug: "main", service: "api", public: undefined, shared: true } as never)
+  return { previews: previews.map(row), hosts, routes }
 }
 
 function readBody(req: IncomingMessage): Promise<string> {
@@ -282,11 +294,45 @@ async function handle(req: IncomingMessage, res: ServerResponse): Promise<boolea
   const docker = { error: "Cannot connect to the Docker daemon at unix:///var/run/docker.sock. Is the docker daemon running?" }
   if (path === "/api/previews") {
     if (scenario === "docker-unknown") return (json(res, 500, docker), true)
-    const hosts = previews.flatMap((p) =>
-      p.services.filter((s) => !s.internal).map((s) => ({ host: host(p, s), id: p.id, project: project(p), slug: slug(p), service: s.name, public: s.public })),
-    )
-    hosts.push({ host: "api.main.shop.localhost", id: "shop/main", project: "shop", slug: "main", service: "api", public: undefined, shared: true } as never)
-    return (json(res, 200, { previews: previews.map(row), hosts, routes: [] }), true)
+    return (json(res, 200, snapshot()), true)
+  }
+  if (path === "/api/health") return (json(res, 200, { ok: true, version: "mock" }), true)
+  // Pairing the extension: any code of eight letters and digits works.
+  if (path === "/api/pair" && method === "POST") {
+    const b = JSON.parse((await readBody(req)) || "{}") as { code?: string }
+    if ((b.code ?? "").replace(/[-\s]/g, "").length !== 8)
+      return (json(res, 400, { error: "wrong or expired pairing code: run `alm pv pair` for a new one" }), true)
+    return (json(res, 200, { id: "mock-browser", name: "Chrome", token: "mock-token" }), true)
+  }
+  if (path === "/api/pair" && method === "DELETE") return (json(res, 200, {}), true)
+  if (path === "/api/events") {
+    res.statusCode = 200
+    res.setHeader("Content-Type", "text/event-stream")
+    res.setHeader("Cache-Control", "no-store")
+    res.write(`event: snapshot\ndata: ${JSON.stringify(snapshot())}\n\n`)
+    snapStreams.add(res)
+    req.on("close", () => snapStreams.delete(res))
+    return true
+  }
+  if (path === "/api/routes" && method === "POST") {
+    const b = JSON.parse((await readBody(req)) || "{}") as { id: string; to: string; header: string; service?: string }
+    const p = previews.find((x) => x.id === b.id)
+    if (!p) return (json(res, 404, { error: `no preview ${b.id}` }), true)
+    const [name, value] = b.header.split(/:\s*/)
+    const rule = {
+      id: `r${routes.length + 1}`,
+      host: `${slug(p)}.${project(p)}.localhost`,
+      host_of: b.id,
+      header: { name, value },
+      target: b.to,
+      target_service: b.service ?? "web",
+      added: new Date().toISOString(),
+      project: project(p),
+      live: true,
+    }
+    routes.push(rule)
+    stale("previews", ["/api/previews", "/api/routes"])
+    return (json(res, 200, { rule }), true)
   }
   const m = /^\/api\/previews\/([^/]+)\/([^/]+)(?:\/(.+))?$/.exec(path)
   if (m) {

@@ -2,6 +2,7 @@
 // owns the per-tab header rules.
 
 import { Api } from "./lib/api";
+import { dashboardTab, dashboardURL, DASHBOARD, pageBusy } from "./lib/dashboard";
 import { dropTab, headerOf, reconcile, setHeader, type Change, type TabState } from "./lib/rules";
 import { badgeFor, findHost, findRow, hostnameOf, type Snapshot } from "./lib/state";
 import { shouldReload } from "./lib/version";
@@ -124,11 +125,71 @@ chrome.tabs.onUpdated.addListener((tabId, info, tab) => {
 });
 
 chrome.runtime.onStartup.addListener(() => {
-  reconcileRules();
+  // ---- the dashboard ----
+
+// Reuses an open dashboard tab (navigated to the exact page, then focused)
+// unless a dialog is open or something is typed there; else a new tab.
+async function openDashboard(path: string | undefined) {
+  const url = dashboardURL(path);
+  const tabs = await chrome.tabs.query({ url: DASHBOARD + "/*" });
+  const busy = new Set<number>();
+  await Promise.all(
+    tabs.map(async (t) => {
+      if (t.id === undefined || t.discarded) return;
+      try {
+        const [r] = await chrome.scripting.executeScript({ target: { tabId: t.id }, func: pageBusy });
+        if (r?.result) busy.add(t.id);
+      } catch {
+        // Still loading or not scriptable: nothing typed there yet.
+      }
+    }),
+  );
+  const win = await chrome.windows.getLastFocused().catch(() => undefined);
+  const tab = dashboardTab(tabs, busy, win?.id);
+  if (tab?.id !== undefined) {
+    await chrome.tabs.update(tab.id, { url, active: true });
+    if (tab.windowId !== undefined) await chrome.windows.update(tab.windowId, { focused: true });
+    return { reused: tab.id };
+  }
+  const created = await chrome.tabs.create({ url });
+  return { created: created.id };
+}
+
+reconcileRules();
   checkForUpdate();
 });
 chrome.runtime.onInstalled.addListener(() => {
-  reconcileRules();
+  // ---- the dashboard ----
+
+// Reuses an open dashboard tab (navigated to the exact page, then focused)
+// unless a dialog is open or something is typed there; else a new tab.
+async function openDashboard(path: string | undefined) {
+  const url = dashboardURL(path);
+  const tabs = await chrome.tabs.query({ url: DASHBOARD + "/*" });
+  const busy = new Set<number>();
+  await Promise.all(
+    tabs.map(async (t) => {
+      if (t.id === undefined || t.discarded) return;
+      try {
+        const [r] = await chrome.scripting.executeScript({ target: { tabId: t.id }, func: pageBusy });
+        if (r?.result) busy.add(t.id);
+      } catch {
+        // Still loading or not scriptable: nothing typed there yet.
+      }
+    }),
+  );
+  const win = await chrome.windows.getLastFocused().catch(() => undefined);
+  const tab = dashboardTab(tabs, busy, win?.id);
+  if (tab?.id !== undefined) {
+    await chrome.tabs.update(tab.id, { url, active: true });
+    if (tab.windowId !== undefined) await chrome.windows.update(tab.windowId, { focused: true });
+    return { reused: tab.id };
+  }
+  const created = await chrome.tabs.create({ url });
+  return { created: created.id };
+}
+
+reconcileRules();
   updateAllBadges();
 });
 
@@ -170,11 +231,43 @@ async function handle(msg: Message, sender: chrome.runtime.MessageSender): Promi
       snapAt = Date.now();
       await updateAllBadges();
       return { ok: true };
+    case "open-dashboard":
+      return openDashboard(msg.path);
     case "refresh":
       await snapshot(true);
       await updateAllBadges();
       return { ok: true };
   }
+}
+
+// ---- the dashboard ----
+
+// Reuses an open dashboard tab (navigated to the exact page, then focused)
+// unless a dialog is open or something is typed there; else a new tab.
+async function openDashboard(path: string | undefined) {
+  const url = dashboardURL(path);
+  const tabs = await chrome.tabs.query({ url: DASHBOARD + "/*" });
+  const busy = new Set<number>();
+  await Promise.all(
+    tabs.map(async (t) => {
+      if (t.id === undefined || t.discarded) return;
+      try {
+        const [r] = await chrome.scripting.executeScript({ target: { tabId: t.id }, func: pageBusy });
+        if (r?.result) busy.add(t.id);
+      } catch {
+        // Still loading or not scriptable: nothing typed there yet.
+      }
+    }),
+  );
+  const win = await chrome.windows.getLastFocused().catch(() => undefined);
+  const tab = dashboardTab(tabs, busy, win?.id);
+  if (tab?.id !== undefined) {
+    await chrome.tabs.update(tab.id, { url, active: true });
+    if (tab.windowId !== undefined) await chrome.windows.update(tab.windowId, { focused: true });
+    return { reused: tab.id };
+  }
+  const created = await chrome.tabs.create({ url });
+  return { created: created.id };
 }
 
 reconcileRules();

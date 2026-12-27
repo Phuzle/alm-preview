@@ -2,7 +2,10 @@
 # Builds the browser extension and zips extension/dist for a release.
 # Usage: scripts/extension-zip.sh [vX.Y.Z]   (the version goes into manifest.json)
 set -eu
-cd "$(dirname "$0")/../extension"
+cd "$(dirname "$0")/../web"
+# The popup is a page of the web/ workspace, built into extension/dist.
+bun install --frozen-lockfile
+cd ../extension
 npm ci --no-audit --no-fund
 npm run typecheck
 npm test

@@ -440,7 +440,8 @@ terminal read it, name the profile's folder with `--profile` (`Default`,
 `Profile 1`, …; `chrome://version` shows it as Profile Path).
 
 From a clone, `make extension` builds `extension/dist` (npm install,
-typecheck, tests, build), and `--unpacked` uses that.
+typecheck, tests, build; the popup is a React page of the `web/` workspace,
+so it needs bun too), and `--unpacked` uses that.
 
 The API accepts requests only from those two extension IDs. To allow another
 one, such as a build with a different key, set `ALM_PREVIEW_ORIGINS`
@@ -456,18 +457,25 @@ tool for it.
 
 What it does:
 
-- **Popup:** projects and previews with branch, commit, health and memory;
-  open, copy URL, use, sleep, stop, start or wake, last log lines, and
-  remove. A sleeping preview has a blue dot. Remove first
-  shows the exact list of what goes (the same as `pv down`), then deletes only
-  that list.
+- **Popup** (slim; everything you read or confirm is in the dashboard):
+  which preview answers the current tab and its backend switch (below); one
+  line with Wake or View logs when that preview is asleep or failing; a short
+  list of previews (this tab's project first, failing first) where a row
+  opens its page in the dashboard and one button sleeps, wakes or starts it;
+  "All N previews" and "Open dashboard". Links go to exact pages
+  (`/p/PROJECT/SLUG/logs`) and reuse an open dashboard tab, unless a dialog
+  is open or something is typed there. The theme follows the dashboard's
+  setting (Light, Dark or System).
 - **Badge:** the toolbar shows which preview the current tab is on, from its
   hostname; purple when the tab has a backend override.
 - **Page banner:** an optional thin bar, `slug · branch · commit`, turned on
-  in the popup's footer and hidden per tab with its ×.
+  in the popup's ⋯ menu and hidden per tab with its ×.
 - **Per-tab backend:** for a shared frontend (`PROJECT.localhost` or a
-  preview's own address) with `route --header` rules, the popup's "This tab"
-  card picks a backend for that tab alone. A `declarativeNetRequest` session
+  preview's own address), the popup's "This tab" picks a backend for that
+  tab alone: a segmented control for up to three, a list with search from
+  the fourth, each with its state; picking a preview without a rule adds a
+  `route --header` rule, and picking a sleeping one says it wakes it (about
+  as long as it took last time). A `declarativeNetRequest` session
   rule scoped to the tab adds the header (`X-Preview: SLUG` for rules the
   popup adds); closing the tab drops it. Cookies are shared by every tab on
   the same hostname, so a sign-in from one backend can show up in another.

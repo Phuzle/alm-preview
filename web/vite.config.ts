@@ -19,8 +19,9 @@ export default defineConfig(async () => {
     build: {
       outDir: "dist/app",
       emptyOutDir: true,
-      // One entry for now; the extension's popup (W1b) becomes a second
-      // input here, sharing src/lib and src/components.
+      // The app only; the extension's popup is built by
+      // vite.popup.config.ts (into extension/dist), sharing src/lib and
+      // src/components.
       rollupOptions: { input: { app: path.resolve(import.meta.dirname, "index.html") } },
     },
     server: {
