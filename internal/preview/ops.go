@@ -111,7 +111,7 @@ func parseBytes(s string) float64 {
 	var v float64
 	var unit string
 	fmt.Sscanf(s, "%f%s", &v, &unit)
-	mult := map[string]float64{"B": 1, "KiB": 1 << 10, "MiB": 1 << 20, "GiB": 1 << 30, "TiB": 1 << 40, "kB": 1e3, "MB": 1e6, "GB": 1e9}[unit]
+	mult := map[string]float64{"B": 1, "KiB": 1 << 10, "MiB": 1 << 20, "GiB": 1 << 30, "TiB": 1 << 40, "kB": 1e3, "MB": 1e6, "GB": 1e9, "TB": 1e12}[unit]
 	return v * mult
 }
 

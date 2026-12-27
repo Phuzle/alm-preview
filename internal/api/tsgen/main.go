@@ -20,6 +20,7 @@ import (
 var roots = []any{
 	api.Snapshot{}, api.Stale{}, api.Settings{}, api.SessionInfo{}, api.LogEvent{},
 	preview.Status{}, preview.Row{},
+	preview.RemovePlan{}, preview.SharedService{}, api.LongAction{}, api.LongStarted{}, // W1c
 }
 
 func main() {

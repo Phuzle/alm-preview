@@ -31,6 +31,13 @@ export interface HostInfo {
   shared?: boolean
 }
 
+export interface Item {
+  kind: string
+  name: string
+  size?: string
+  bytes?: number
+}
+
 export interface LogEvent {
   s?: string
   t?: string
@@ -39,9 +46,35 @@ export interface LogEvent {
   error?: string
 }
 
+export interface LongAction {
+  id: string
+  kind: string
+  target: string
+  title: string
+  state: string
+  message: string
+  error: string
+  started: string
+  ended?: string
+}
+
+export interface LongStarted {
+  action: string
+}
+
 export interface Match {
   name: string
   value: string
+}
+
+export interface RemovePlan {
+  id: string
+  data: boolean
+  items: Item[] | null
+  kept: Item[] | null
+  bytes: number
+  hash: string
+  warnings: string[] | null
 }
 
 export interface Row {
@@ -114,6 +147,28 @@ export interface Share {
   stub: string
   attached?: string
   hook_error?: string
+}
+
+export interface SharedService {
+  provider: string
+  service: string
+  url: string
+  alias: string
+  state: string
+  provider_state: string
+  asleep: boolean
+  users: SharedUser[] | null
+  wired: string[] | null
+  breaks: string[] | null
+  sleep_refused: string
+}
+
+export interface SharedUser {
+  id: string
+  service: string
+  state: string
+  stub: string
+  hook_error: string
 }
 
 export interface Snapshot {

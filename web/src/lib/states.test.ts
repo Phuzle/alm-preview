@@ -12,6 +12,7 @@ test.each([
   ["stopped", "stopped", "Stopped"],
   ["down (data kept)", "down", "Down"],
   ["", "unknown", "Not known"],
+  ["not known", "unknown", "Not known"],
 ])("%s", (state, kind, word) => {
   const l = classify(state)
   expect(l.kind).toBe(kind as never)

@@ -13,7 +13,7 @@ export function classify(state: string | undefined | null): StateLook {
   const s = (state ?? "").trim()
   // The API's words are kept only when they say more than ours ("unhealthy (1)").
   const look = (kind: Kind, word: string): StateLook => ({ kind, word, detail: /[(,]/.test(s) ? s : "" })
-  if (s === "") return { kind: "unknown", word: "Not known", detail: "" }
+  if (s === "" || s === "not known") return { kind: "unknown", word: "Not known", detail: "" }
   if (s.startsWith("failed") || s.startsWith("unhealthy") || s.startsWith("partial")) return look("failing", "Failing")
   if (s === "sleeping (waking)") return look("starting", "Waking")
   if (s.startsWith("starting")) return look("starting", "Starting")

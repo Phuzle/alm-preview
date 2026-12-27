@@ -1,9 +1,9 @@
 import { Activity, Boxes, Monitor, Moon, Search, Settings, Share2, Sun } from "lucide-react"
 import { useEffect, useRef, type ReactNode } from "react"
 import { Kbd } from "@/components/ui/kbd"
-import type { Snapshot } from "@/lib/api-types"
+import type { SharedService, Snapshot } from "@/lib/api-types"
 import { useLive } from "@/lib/live-context"
-import { useApi } from "@/lib/query"
+import { queryClient, useApi } from "@/lib/query"
 import { useRouter } from "@/lib/router-context"
 import { useTheme, type Theme } from "@/lib/theme-context"
 import { cn } from "@/lib/utils"
@@ -123,7 +123,14 @@ export function Shell({ children }: { children: ReactNode }) {
   const input = useRef<HTMLInputElement>(null)
   useSlash(input)
   const rows = list.data?.previews ?? []
-  const shared = new Set((list.data?.hosts ?? []).filter((h) => h.shared).map((h) => h.host)).size
+  // Shared services (W1c) follow their previews: the event stream names
+  // /api/previews when one changes, so read them again then.
+  const sharedList = useApi<SharedService[]>("/api/shared")
+  const shared = sharedList.data?.length ?? 0
+  const listAt = list.dataUpdatedAt
+  useEffect(() => {
+    if (listAt) queryClient.invalidateQueries({ queryKey: ["/api/shared"] })
+  }, [listAt])
   const section = pathname.startsWith("/shared")
     ? "shared"
     : pathname.startsWith("/activity")
@@ -141,7 +148,7 @@ export function Shell({ children }: { children: ReactNode }) {
         </Link>
         <nav aria-label="Sections" className="flex flex-col gap-1">
           <NavItem to="/" icon={<Boxes />} label="Previews" count={list.data ? String(rows.length) : undefined} active={section === "previews"} />
-          <NavItem to="/shared" icon={<Share2 />} label="Shared services" count={list.data ? String(shared) : undefined} active={section === "shared"} />
+          <NavItem to="/shared" icon={<Share2 />} label="Shared services" count={sharedList.data ? String(shared) : undefined} active={section === "shared"} />
           <NavItem to="/activity" icon={<Activity />} label="Activity" count="0" active={section === "activity"} />
           <NavItem to="/settings" icon={<Settings />} label="Settings" active={section === "settings"} />
         </nav>

@@ -1,4 +1,4 @@
-import { ExternalLink, Moon, Play, Square, Sun } from "lucide-react"
+import { ExternalLink, Moon, Play, Square, Sun, Trash2 } from "lucide-react"
 import { useState, type ReactNode } from "react"
 import { toast } from "sonner"
 import { Link } from "@/components/app/router"
@@ -168,8 +168,10 @@ function SettingsTab({ st }: { st: Status }) {
         <Field label="Route rules">{(st.rules ?? []).length}</Field>
       </dl>
       <p className="text-xs text-muted-foreground">
-        Autosleep, wiring and removing this preview come to this tab later. Until then: <span className="font-mono">alm pv autosleep</span>,{" "}
-        <span className="font-mono">alm pv down {st.id}</span>.
+        Autosleep and wiring come to this tab later. Until then: <span className="font-mono">alm pv autosleep</span>. To remove this preview:{" "}
+        <Link to={`${pagePath(st.id)}/remove`} className="text-red-700 dark:text-red-300">
+          Remove…
+        </Link>
       </p>
     </div>
   )
@@ -240,6 +242,11 @@ export default function PreviewPage({ project, slug, tab }: { project: string; s
             <Square /> Stop
           </Button>
         )}
+        <Button variant="outline" size="sm" asChild className="text-red-700 dark:text-red-300">
+          <Link to={`${pagePath(id)}/remove`}>
+            <Trash2 /> Remove…
+          </Link>
+        </Button>
       </header>
       <p className="-mt-2 flex flex-wrap gap-x-4 font-mono text-xs text-muted-foreground">
         <span>{[st?.branch ?? row?.branch, st?.commit ?? row?.commit, row?.memory].filter(Boolean).join(" · ")}</span>

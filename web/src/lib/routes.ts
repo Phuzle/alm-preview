@@ -4,6 +4,7 @@
 export type Route =
   | { page: "previews" }
   | { page: "preview"; project: string; slug: string; tab: "overview" | "logs" | "settings" }
+  | { page: "remove"; project: string; slug: string }
   | { page: "shared" }
   | { page: "activity" }
   | { page: "settings" }
@@ -27,6 +28,7 @@ export function match(pathname: string): Route {
     if (parts[0] === "settings") return { page: "settings" }
   }
   if (parts[0] === "p" && (parts.length === 3 || parts.length === 4)) {
+    if (parts[3] === "remove") return { page: "remove", project: parts[1], slug: parts[2] }
     const tab = parts[3] ?? "overview"
     if (tab === "overview" || tab === "logs" || tab === "settings") return { page: "preview", project: parts[1], slug: parts[2], tab }
   }
