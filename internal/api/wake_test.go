@@ -120,9 +120,10 @@ func TestWakePage(t *testing.T) {
 	if f.wakes != 1 {
 		t.Errorf("woken again: %d", f.wakes)
 	}
-	// The API's own hostname still needs the extension.
-	if code, _, _ := get(t, ts, Hostname, "text/html"); code != http.StatusForbidden {
-		t.Errorf("API host without origin: %d", code)
+	// The API's own hostname serves the dashboard (here: not built), never
+	// the wake page.
+	if code, body, _ := get(t, ts, Hostname, "text/html"); code != http.StatusServiceUnavailable || !strings.Contains(body, "bun run build") {
+		t.Errorf("API host: %d", code)
 	}
 }
 

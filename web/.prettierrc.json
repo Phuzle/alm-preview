@@ -1,0 +1,6 @@
+{
+  "semi": false,
+  "printWidth": 160,
+  "plugins": ["prettier-plugin-tailwindcss"],
+  "tailwindStylesheet": "./src/index.css"
+}

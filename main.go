@@ -35,6 +35,7 @@ const usage = `usage: alm preview COMMAND (or alm pv COMMAND)
   status [ID] [--json]                            services, health, links, ports
   use ID                                          point PROJECT.localhost at ID
   open [ID [SERVICE]] [--print]                   open a service in the browser
+  dashboard [PAGE] [--print]                      sign in to https://preview.localhost and open it
   logs [ID [SERVICE]] [-f] [--tail N]
   stop [ID] | start [ID]                          keep containers and data
   sleep [ID] | wake [ID]                          stop, and let a request on its addresses start it
@@ -318,6 +319,10 @@ func cli(args []string) error {
 		if err != nil {
 			return err
 		}
+		// A path is a page of the dashboard: alm pv open /p/shop/checkout/logs
+		if strings.HasPrefix(f.arg(0), "/") {
+			return dashboardCmd(ctx, e, rest)
+		}
 		if f.bools["print"] {
 			_, url, err := e.OpenURL(f.arg(0), f.arg(1))
 			if err == nil {
@@ -469,6 +474,9 @@ func cli(args []string) error {
 
 	case "pair":
 		return pairCmd(e, rest)
+
+	case "dashboard", "ui":
+		return dashboardCmd(ctx, e, rest)
 
 	case "extension", "ext":
 		return extensionCmd(e.Home, rest)

@@ -1,0 +1,78 @@
+import { lazy, Suspense, useEffect } from "react"
+import { LiveProvider } from "@/components/app/live-provider"
+import { Shell } from "@/components/app/shell"
+import { ThemeProvider } from "@/components/app/theme-provider"
+import { Skeleton } from "@/components/ui/skeleton"
+import { Toaster } from "@/components/ui/sonner"
+import { TooltipProvider } from "@/components/ui/tooltip"
+import type { SessionInfo } from "@/lib/api-types"
+import { queryClient, signedOut, useApi } from "@/lib/query"
+import { useRouter } from "@/lib/router-context"
+import { match } from "@/lib/routes"
+import { SignInPage } from "@/pages/sign-in"
+
+const PreviewsPage = lazy(() => import("@/pages/previews"))
+const PreviewPage = lazy(() => import("@/pages/preview"))
+const SharedPage = lazy(() => import("@/pages/placeholders").then((m) => ({ default: m.SharedPage })))
+const ActivityPage = lazy(() => import("@/pages/placeholders").then((m) => ({ default: m.ActivityPage })))
+const SettingsPage = lazy(() => import("@/pages/placeholders").then((m) => ({ default: m.SettingsPage })))
+const NotFoundPage = lazy(() => import("@/pages/placeholders").then((m) => ({ default: m.NotFoundPage })))
+
+const titles: Record<string, string> = { previews: "Previews", shared: "Shared services", activity: "Activity", settings: "Settings", notfound: "Not found" }
+
+function Page() {
+  const { pathname } = useRouter()
+  const route = match(pathname)
+  useEffect(() => {
+    document.title =
+      (route.page === "preview" ? `${route.project}/${route.slug}${route.tab === "overview" ? "" : ` · ${route.tab}`}` : titles[route.page]) + " · alm-preview"
+  }, [route])
+  switch (route.page) {
+    case "previews":
+      return <PreviewsPage />
+    case "preview":
+      return <PreviewPage project={route.project} slug={route.slug} tab={route.tab} />
+    case "shared":
+      return <SharedPage />
+    case "activity":
+      return <ActivityPage />
+    case "settings":
+      return <SettingsPage />
+    default:
+      return <NotFoundPage />
+  }
+}
+
+export default function App() {
+  const session = useApi<SessionInfo>("/api/session")
+  useEffect(() => {
+    // Any 401 while signed in: ask /api/session again, which then fails
+    // too and shows the sign-in page. Once signed out, nothing more.
+    signedOut.handler = () => {
+      if (queryClient.getQueryData(["/api/session"])) queryClient.resetQueries({ queryKey: ["/api/session"] })
+    }
+  }, [])
+  const signedIn = !!session.data?.signed_in
+  let body
+  if (session.isPending) body = null
+  else if (session.isError && session.error.status === 401) body = <SignInPage />
+  else if (session.isError && !session.data) body = <SignInPage apiGone={session.error.message} />
+  else
+    body = (
+      <Shell>
+        <Suspense fallback={<Skeleton className="h-40 rounded-xl" />}>
+          <Page />
+        </Suspense>
+      </Shell>
+    )
+  return (
+    <ThemeProvider enabled={signedIn}>
+      <LiveProvider enabled={signedIn}>
+        <TooltipProvider>
+          {body}
+          <Toaster position="bottom-right" />
+        </TooltipProvider>
+      </LiveProvider>
+    </ThemeProvider>
+  )
+}

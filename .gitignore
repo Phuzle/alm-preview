@@ -6,3 +6,6 @@ notes/*.local.md
 /dist/
 /.test-tmp/
 /build/
+
+# The dashboard build, embedded by web/embed.go; web/dist/README.md stays.
+/web/dist/app/

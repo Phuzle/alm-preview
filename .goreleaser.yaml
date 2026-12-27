@@ -8,7 +8,9 @@ project_name: alm-preview
 before:
   hooks:
     - go mod tidy
-    - go test ./...
+    # The dashboard, embedded by web/embed.go; the test below fails without it.
+    - sh scripts/web-build.sh
+    - sh -c "ALM_PREVIEW_REQUIRE_WEB=1 go test ./..."
     # plugin.json carries the release's version.
     - sh scripts/set-version.sh {{ .Version }}
 

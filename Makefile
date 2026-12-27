@@ -1,7 +1,13 @@
-.PHONY: build test integration link extension
+.PHONY: build test integration link extension web
 
+# Embeds the dashboard when bun is installed (see `make web`).
 build:
+	@if command -v bun >/dev/null; then sh scripts/web-build.sh --quick; else echo "bun not found: building without the dashboard"; fi
 	go build -o alm-preview .
+
+# The dashboard at https://preview.localhost: checks and builds web/dist/app.
+web:
+	sh scripts/web-build.sh
 
 test:
 	go test ./...

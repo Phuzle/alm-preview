@@ -310,7 +310,8 @@ up [DIR] [--name S] [--no-build] [--profile P] [--share SERVICE=ID[.SERVICE]] [-
 ls [--project P] [--json] [--no-memory]
 status [ID] [--json]
 use ID
-open [ID [SERVICE]] [--print]
+open [ID [SERVICE]] [--print]                 # open /p/shop/checkout/logs: a page of the dashboard
+dashboard [PAGE] [--print]                    # alias ui
 logs [ID [SERVICE]] [-f] [--tail N]
 stop [ID] | start [ID]
 sleep [ID] | wake [ID]
@@ -352,6 +353,55 @@ alm serves them as `alm_preview_TOOL`:
 | `use`, `route`, `unroute` | write (proxy changes only) |
 | `up` (with `share`, `unshare`, `data_from`), `stop`, `start`, `sleep`, `wake`, `wire` | run (refused for an untrusted manifest) |
 | `down`, `gc` | run. With data: the first call deletes nothing and returns the list and a token; a second call with that token deletes exactly that list |
+
+## Dashboard
+
+The plugin's service also serves a web app at `https://preview.localhost`:
+every preview grouped by project (failing first), and a page per preview with
+its services, its settings and all its services' logs in one stream. Every
+page, tab and log filter has its own address, such as
+`/p/shop/checkout/logs?svc=api&q=timeout&errors=1`.
+
+```sh
+alm pv dashboard                         # prints a sign-in link and opens it
+alm pv dashboard /p/shop/checkout/logs   # lands on that page (also: alm pv open /p/…)
+alm pv dashboard --print                 # only print the link
+```
+
+The link works once, for two minutes. Opening it sets a session cookie for
+`preview.localhost` alone (HttpOnly, Secure, SameSite=Strict) that lasts 30
+days from its last use. Without one, the dashboard says to run
+`alm pv dashboard`. Previews live on other `.localhost` names, so they count
+as the same site; the API therefore takes the cookie only on requests from
+the dashboard itself (`Sec-Fetch-Site: same-origin` for reads, an exact
+`Origin: https://preview.localhost` for every change). Sessions are kept as
+hashes in `sessions.json` in the plugin's home.
+
+The theme (Light, Dark or System) is kept by the API in `settings.json`, so
+the extension's popup can share it. Logs come from
+`docker compose logs --timestamps`: the last 500 lines first, at most 2,000
+kept, following new ones while the tab is visible; after a reconnect the
+stream goes on from the last line's time and says so. Errors are guessed from
+words such as error, fatal or panic.
+
+The page is built into the program. From a clone, `make web` (bun 1.5)
+checks and builds `web/dist/app`, and `make build` includes it when bun is
+installed; a program built without it shows how to build it at
+`https://preview.localhost`. To work on it:
+
+```sh
+cd web
+bun install
+bun run dev:mock   # http://localhost:5173 against a mock API with rare states
+bun run dev        # against the real service at https://preview.localhost
+```
+
+With the mock, `/__mock?s=docker-unknown` (or `api-gone`, `signed-out`,
+`normal`) switches what it answers. With `bun run dev`, sign in with
+`alm pv dashboard --print` and open the link with `http://localhost:5173` in
+place of `https://preview.localhost`. `bun test src` runs the logic's tests,
+and `go generate ./internal/api` rewrites `web/src/lib/api-types.ts` from the
+Go structs (a test fails while it's out of date).
 
 ## Browser extension
 
@@ -428,6 +478,7 @@ What it does:
 make test          # unit tests
 make integration   # examples/hello and testdata/route in Docker: links, groups, use, route, wire, seeding, sleep and wake
 make extension     # the extension's typecheck, unit tests and build
+make web           # the dashboard's typecheck, lint, tests and build (bun)
 ALM_PREVIEW_KEYCLOAK=1 make integration   # also examples/shared-keycloak (about five minutes)
 ```
 
@@ -439,4 +490,6 @@ only the home folder. [examples/hello](examples/hello) is a two-service stack
 to try by hand.
 
 Releases use GoReleaser (`.goreleaser.yaml`): `alm-preview_OS_ARCH.tar.gz`
-with the program and `plugin.json`, plus `checksums.txt`.
+with the program and `plugin.json`, plus `checksums.txt`. The release and CI
+build the dashboard first and run the tests with `ALM_PREVIEW_REQUIRE_WEB=1`,
+which fails when the program would ship without it.

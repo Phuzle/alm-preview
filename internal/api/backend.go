@@ -74,3 +74,7 @@ func (b Envs) SleepIdle(ctx context.Context, now time.Time) ([]preview.IdleRow, 
 	}
 	return b.env().SleepIdle(ctx, act, now)
 }
+
+func (b Envs) LogStream(ctx context.Context, id string, o preview.LogOptions, fn func(preview.LogLine) error) error {
+	return b.env().LogStream(ctx, id, o, fn)
+}

@@ -29,6 +29,7 @@ type fake struct {
 	removed bool
 	rows    []preview.Row
 	issued  string
+	logOpts []preview.LogOptions
 }
 
 func (f *fake) log(s string) { f.mu.Lock(); f.calls = append(f.calls, s); f.mu.Unlock() }

@@ -29,6 +29,7 @@ var subcommands = [][2]string{
 	{"wire", "Recreate a service with another preview's upstream"},
 	{"route", "Live header, cookie and path rules"},
 	{"pair", "Pair the browser extension; ls, rm"},
+	{"dashboard", "Open the dashboard at https://preview.localhost"},
 	{"extension", "Install the browser extension: status, profiles, install, update"},
 }
 
@@ -46,6 +47,7 @@ var commandFlags = map[string][]string{
 	"gc":        {"--yes", "--json"},
 	"doctor":    {"--json"},
 	"pair":      {"--name", "--json", "--all"},
+	"dashboard": {"--print"},
 	"extension": {"--browser", "--profile", "--unpacked", "--print", "--json"},
 }
 

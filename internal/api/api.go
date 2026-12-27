@@ -17,6 +17,7 @@ import (
 	"fmt"
 	"github.com/phuzle/alm-preview/internal/extension"
 	"io"
+	"io/fs"
 	"net"
 	"net/http"
 	"strconv"
@@ -68,6 +69,7 @@ type Server struct {
 	Version string
 	Port    int    // the port it listens on, for the Host check
 	Home    string // ALM_PLUGIN_HOME, for the unpacked extension's version
+	App     fs.FS  // the web app's build (web.App()); nil or empty shows how to build it
 
 	events *hub
 	waker  *waker
@@ -92,26 +94,29 @@ func (s *Server) Close() { s.events.close() }
 
 type ctxKey struct{}
 
-// Handler routes the API.
+// Handler routes the API under /api/ and serves the web app everywhere
+// else.
 func (s *Server) Handler() http.Handler {
 	m := http.NewServeMux()
 	m.HandleFunc("GET /api/health", s.health)
 	m.HandleFunc("POST /api/pair", s.pair)
 	m.HandleFunc("DELETE /api/pair", s.authed(s.unpair))
+	m.HandleFunc("GET /api/session", s.authed(s.session))
+	m.HandleFunc("POST /api/logout", s.logout)
+	m.HandleFunc("GET /api/settings", s.authed(s.getSettings))
+	m.HandleFunc("PUT /api/settings", s.authed(s.putSettings))
 	m.HandleFunc("GET /api/previews", s.authed(s.previews))
 	m.HandleFunc("GET /api/previews/{project}/{slug}", s.authed(s.status))
 	m.HandleFunc("GET /api/previews/{project}/{slug}/logs", s.authed(s.logs))
+	m.HandleFunc("GET /api/previews/{project}/{slug}/logs/stream", s.authed(s.logStream))
 	m.HandleFunc("POST /api/previews/{project}/{slug}/{action}", s.authed(s.action))
 	m.HandleFunc("GET /api/routes", s.authed(s.routes))
 	m.HandleFunc("POST /api/routes", s.authed(s.addRoute))
 	m.HandleFunc("POST /api/routes/remove", s.authed(s.removeRoutes))
 	m.HandleFunc("GET /api/events", s.authed(s.stream))
-	return s.guard(m)
-}
-
-// guard checks Host and Origin on every request, answers CORS preflights
-// and keeps answers out of caches.
-func (s *Server) guard(next http.Handler) http.Handler {
+	m.HandleFunc("GET /api/app/events", s.authed(s.appStream))
+	api := s.guard(m)
+	app := http.HandlerFunc(s.serveApp)
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if !s.hostOK(r.Host) {
 			// A sleeping preview's hostname is linked here (M4).
@@ -121,8 +126,20 @@ func (s *Server) guard(next http.Handler) http.Handler {
 			fail(w, http.StatusForbidden, errors.New("wrong Host: use https://"+Hostname))
 			return
 		}
+		if r.URL.Path == "/api" || strings.HasPrefix(r.URL.Path, "/api/") {
+			api.ServeHTTP(w, r)
+			return
+		}
+		app.ServeHTTP(w, r)
+	})
+}
+
+// guard checks Origin on every API request, answers CORS preflights and
+// keeps answers out of caches. (Host is checked before it, in Handler.)
+func (s *Server) guard(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		origin := r.Header.Get("Origin")
-		if !s.originOK(origin) && !fromExtension(r) {
+		if !s.originOK(origin) && !fromExtension(r) && !sameOriginRead(r) {
 			fail(w, http.StatusForbidden, errors.New("this API only answers the alm-preview browser extension"))
 			return
 		}
@@ -171,9 +188,20 @@ func fromExtension(r *http.Request) bool {
 		r.Header.Get("Origin") == "" && r.Header.Get("Sec-Fetch-Site") == "none"
 }
 
+// sameOriginRead is a GET from the web app itself: browsers send no Origin
+// on a same-origin GET, but always Sec-Fetch-Site, which pages can't set.
+// Previews on other .localhost names are same-site, not same-origin.
+func sameOriginRead(r *http.Request) bool {
+	return (r.Method == http.MethodGet || r.Method == http.MethodHead) &&
+		r.Header.Get("Origin") == "" && r.Header.Get("Sec-Fetch-Site") == "same-origin"
+}
+
 func (s *Server) originOK(o string) bool {
 	if o == "" || o == "null" {
 		return false
+	}
+	if o == AppOrigin {
+		return true
 	}
 	for _, a := range s.Origins {
 		if o == a {
@@ -183,11 +211,21 @@ func (s *Server) originOK(o string) bool {
 	return false
 }
 
+// authed lets in the extension's bearer token or the web app's session
+// cookie (sessionAuth).
 func (s *Server) authed(fn http.HandlerFunc) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		secret, ok := strings.CutPrefix(r.Header.Get("Authorization"), "Bearer ")
 		if !ok {
-			fail(w, http.StatusUnauthorized, pairing.ErrBadToken)
+			if _, err := r.Cookie(SessionCookie); err != nil {
+				fail(w, http.StatusUnauthorized, pairing.ErrBadToken)
+				return
+			}
+			if err := s.sessionAuth(r); err != nil {
+				fail(w, http.StatusUnauthorized, err)
+				return
+			}
+			fn(w, r)
 			return
 		}
 		t, err := s.Pairing.Check(strings.TrimSpace(secret), r.Header.Get("Origin"))

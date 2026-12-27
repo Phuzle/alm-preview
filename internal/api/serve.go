@@ -16,6 +16,7 @@ import (
 	"github.com/phuzle/alm-preview/internal/alm"
 	"github.com/phuzle/alm-preview/internal/preview"
 	"github.com/phuzle/alm-preview/internal/store"
+	"github.com/phuzle/alm-preview/web"
 )
 
 // Info is ALM_PLUGIN_HOME/api.json, written while the service runs.
@@ -100,6 +101,7 @@ func Serve(ctx context.Context, home, version string, o ServeOptions) error {
 	}
 	s := New(Envs{Home: home, WakePort: port, Activity: act}, home, Origins(), version)
 	s.Port = port
+	s.App = web.App()
 	defer s.Close()
 	srv := &http.Server{Handler: s.Handler(), ReadHeaderTimeout: 10 * time.Second}
 
