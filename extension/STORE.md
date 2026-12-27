@@ -4,9 +4,14 @@ What to enter in the developer dashboard for the alm-preview extension. The
 package is `alm-preview-webstore.zip` from a release (the same build as
 `alm-preview-extension.zip`, without `"key"`, which the store refuses).
 Screenshots: `scripts/store-shots.cjs` (Playwright) writes them to `build/store/`.
+The icons and these images come from `assets/*.svg`; redraw them with
+`PW=/path/to/node_modules/playwright node scripts/icons.cjs`.
 
 ## Package
 
+- Store icon: `extension/store/icon-128.png` (96x96 art, 16 px transparent
+  padding; the same image as the manifest's 128 icon)
+- Small promo tile: `extension/store/promo-440x280.png`
 - Visibility: **Unlisted**
 - Category: Developer Tools
 - Language: English
