@@ -370,6 +370,19 @@ func TestAppEvents(t *testing.T) {
 			t.Fatal("no ping")
 		}
 	}
+	// alm's proxy buffers an answer with a Content-Length: streams never have one.
+	hr, _ := http.NewRequest("GET", ts.URL+"/api/app/events", nil)
+	for k, v := range h {
+		hr.Header.Set(k, v)
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	if resp, err := http.DefaultClient.Do(hr.WithContext(ctx)); err == nil {
+		if resp.ContentLength != -1 || resp.Header.Get("Content-Length") != "" {
+			t.Errorf("event stream has a length: %d", resp.ContentLength)
+		}
+		resp.Body.Close()
+	}
+	cancel()
 }
 
 func TestDiff(t *testing.T) {
@@ -400,6 +413,10 @@ func TestLogStream(t *testing.T) {
 	resp, body := send(t, ts, hreq{path: "/api/previews/hello/a/logs/stream?tail=99999&since=2026-12-27T10:00:00.5Z", h: h})
 	if resp.StatusCode != 200 || !strings.HasPrefix(resp.Header.Get("Content-Type"), "application/x-ndjson") {
 		t.Fatalf("stream: %d %v", resp.StatusCode, resp.Header)
+	}
+	// alm's proxy buffers an answer with a Content-Length: streams never have one.
+	if resp.Header.Get("Content-Length") != "" || resp.ContentLength != -1 {
+		t.Errorf("log stream has a length: %q", resp.Header.Get("Content-Length"))
 	}
 	lines := strings.Split(strings.TrimSpace(body), "\n")
 	if len(lines) != 4 {

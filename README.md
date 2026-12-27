@@ -35,7 +35,7 @@ Or from a clone, so edits count after each build:
 make link        # go build -o alm-preview . && alm plugins install ./ --link
 ```
 
-Needs alm 0.13.0 or later with its proxy set up (`alm proxy setup`), Docker
+Needs alm 0.14.0 or later with its proxy set up (`alm proxy setup`), Docker
 and `docker compose`. Shared services need Compose 2.24 or later
 (`alm pv doctor` checks).
 

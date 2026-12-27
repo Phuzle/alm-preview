@@ -394,7 +394,7 @@ Mockups (approved): https://claude.ai/artifact/1QWBfxi3Z2BsxB27FT92di, the "v2" 
 - Pairing the extension: the code is shown in the app (or by `alm pv pair`) and typed in the popup.
 - Log lines, branch, container and service names are untrusted text: rendered as text, never as HTML.
 
-**Needs from alm (R8).** `alm proxy` 0.13.0 answers over HTTP/1.1 only (a browser's `nextHopProtocol` for `https://preview.localhost/api/health` is `http/1.1`). Browsers allow about 6 HTTP/1.1 connections per address across all tabs, so the event stream plus a few log streams would use them up. Ask for HTTP/2 to the browser (ALPN `h2`) and for streaming passed through unbuffered (`FlushInterval: -1` for `text/event-stream` and chunked answers).
+**Needs from alm (R8), shipped in 0.14.0.** `alm proxy` 0.13.0 answered over HTTP/1.1 only, and browsers allow about 6 HTTP/1.1 connections per address across all tabs, so the event stream plus a few log streams would have used them up. alm 0.14.0 speaks HTTP/2 to the browser (`nextHopProtocol` for `https://preview.localhost` is `h2`) and passes streams through unbuffered; `plugin.json` requires it. Still: close streams while the tab is hidden (an open one counts as an open connection, holds back alm's switch to a new version and reads as "in use"), and never set `Content-Length` on a streamed answer (alm buffers those).
 
 **Order.** W1a preview page with logs (plus the shell: sidebar, theme, session, mock API, embed); W1b slim popup linking to it, with dashboard-tab reuse; W1c remove (list of exactly what goes; "also delete its data" off by default; the button says what it does) and shared services; W1d Activity and Settings; then icons (A) at 16/32/48/128 and the store image.
 
