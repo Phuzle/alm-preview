@@ -46,6 +46,11 @@ Nothing leaves your computer: no analytics, no remote servers.
 - **declarativeNetRequestWithHostAccess:** Adds a header to requests from one
   tab to a `*.localhost` address, so that tab is answered by the preview the
   user picked.
+- **scripting:** Before reusing an open tab of the local dashboard at
+  https://preview.localhost, checks that the tab has no open dialog or
+  unsaved input, so opening the dashboard from the popup never throws away
+  the user's work. Only runs on that local dashboard; nothing is sent
+  anywhere.
 - **Host permissions (`https://*.localhost/*`, `http://*.localhost/*`):** The
   previews and the local service live at `*.localhost` addresses on this
   computer; the extension reads their state from https://preview.localhost and
