@@ -2,7 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react"
 import { ExternalLink, MoreHorizontal } from "lucide-react"
 import { ApiError, apiOptions, apiSend, previewPath } from "@/lib/api"
 import type { Settings, Snapshot } from "@/lib/api-types"
-import { signedOut, useApi } from "@/lib/query"
+import { queryClient, signedOut, useApi } from "@/lib/query"
 import { applyTheme, type Theme } from "@/lib/theme-context"
 import { cn } from "@/lib/utils"
 import { API, currentTab, forget, openDashboard, send, store, stored, tabHeaders, version, type Stored } from "./ext"
@@ -69,6 +69,12 @@ export function Popup() {
     mq.addEventListener("change", f)
     return () => mq.removeEventListener("change", f)
   }, [settings.data?.theme])
+
+  useEffect(() => {
+    const b = settings.data?.banner
+    // Keep the copy the banner script reads in step with the service.
+    if (typeof b === "boolean") store({ banner: b })
+  }, [settings.data?.banner])
 
   const recordWake = useCallback(
     (id: string, seconds: number) => {
@@ -172,10 +178,15 @@ export function Popup() {
           <label className="flex items-center gap-2">
             <input
               type="checkbox"
-              checked={banner}
+              checked={settings.data?.banner ?? banner}
               onChange={(e) => {
-                setBanner(e.target.checked)
-                store({ banner: e.target.checked })
+                const on = e.target.checked
+                setBanner(on)
+                store({ banner: on })
+                // The dashboard's Settings keeps the same switch.
+                apiSend("PUT", "/api/settings", { banner: on })
+                  .then(() => queryClient.invalidateQueries({ queryKey: ["/api/settings"] }))
+                  .catch(() => {})
               }}
             />
             Thin banner on preview pages

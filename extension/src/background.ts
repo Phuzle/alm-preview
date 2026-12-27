@@ -26,14 +26,29 @@ async function snapshot(force = false): Promise<Snapshot | undefined> {
     const t = await token();
     if (!t) return undefined;
     try {
-      snap = await new Api(t).snapshot(false);
+      const api = new Api(t);
+      snap = await api.snapshot(false);
       snapAt = Date.now();
+      syncBanner(api);
     } catch {
       // Keep the last one; the badge goes stale rather than blank.
     }
     return snap;
   })().finally(() => (loading = undefined));
   return loading;
+}
+
+// The page banner follows the dashboard's Settings (stored by the service);
+// banner.ts reads the copy in chrome.storage.
+async function syncBanner(api: Api) {
+  try {
+    const { banner } = await api.settings();
+    if (typeof banner !== "boolean") return;
+    const cur = await chrome.storage.local.get("banner");
+    if (cur.banner !== banner) await chrome.storage.local.set({ banner });
+  } catch {
+    // An older service has no settings: keep the extension's own switch.
+  }
 }
 
 // ---- updating the unpacked build ----

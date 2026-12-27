@@ -97,6 +97,10 @@ export class Api {
   addHeaderRule(o: { id: string; service?: string; current?: boolean; to: string; header: string }) {
     return this.call<{ rule: RuleRow }>("POST", "/api/routes", o);
   }
+  settings() {
+    // The dashboard's settings; the extension uses banner.
+    return this.call<{ banner?: boolean }>("GET", "/api/settings");
+  }
   removeRules(rules: string[]) {
     return this.call("POST", "/api/routes/remove", { rules });
   }
