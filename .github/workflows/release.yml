@@ -94,7 +94,9 @@ jobs:
       GH_TOKEN: ${{ github.token }}
     steps:
       - name: Publish to the Chrome Web Store
+        shell: bash
         run: |
+          set -euo pipefail
           if [ -z "$PUBLISHER" ] || [ -z "$ITEM" ] || [ -z "$CLIENT_ID" ] || [ -z "$CLIENT_SECRET" ] || [ -z "$REFRESH_TOKEN" ]; then
             echo "::notice::Chrome Web Store isn't set up for this repo; skipped"
             exit 0
@@ -108,17 +110,24 @@ jobs:
           echo "::add-mask::$token"
           api=https://chromewebstore.googleapis.com
           item="publishers/$PUBLISHER/items/$ITEM"
-          curl -fsS -H "Authorization: Bearer $token" -X POST -T alm-preview-webstore.zip "$api/upload/v2/$item:upload" | tee upload.json
-          for i in $(seq 1 30); do
+          curl -sS --fail-with-body -H "Authorization: Bearer $token" -X POST -T alm-preview-webstore.zip "$api/upload/v2/$item:upload" | tee upload.json
+          for _ in $(seq 1 30); do
             state=$(jq -r '.uploadState // empty' upload.json)
             [ "$state" != "IN_PROGRESS" ] && break
             sleep 10
-            curl -fsS -H "Authorization: Bearer $token" "$api/v2/$item:fetchStatus" | tee upload.json
+            curl -sS --fail-with-body -H "Authorization: Bearer $token" "$api/v2/$item:fetchStatus" | tee upload.json
             state=$(jq -r '.lastAsyncUploadState // .uploadState // empty' upload.json)
             [ "$state" != "IN_PROGRESS" ] && break
           done
           if [ "$state" != "SUCCEEDED" ]; then
             echo "::error::upload ended as ${state:-unknown}"; exit 1
           fi
-          curl -fsS -H "Authorization: Bearer $token" -X POST "$api/v2/$item:publish" | tee publish.json
+          # Google refuses to publish (400) when the dashboard still needs
+          # something, such as a reason for a new permission: say why.
+          if ! curl -sS --fail-with-body -H "Authorization: Bearer $token" -X POST "$api/v2/$item:publish" -o publish.json; then
+            cat publish.json
+            echo "::error::$TAG was uploaded but not submitted: finish what the developer dashboard asks for, then Submit for review there"
+            exit 1
+          fi
+          cat publish.json
           echo "::notice::$TAG submitted to the Chrome Web Store; it goes live after Google's review"
