@@ -321,3 +321,21 @@ func newTS(t *testing.T, s *Server) *httptest.Server {
 	setPort(s, ts)
 	return ts
 }
+
+func TestActivityRun(t *testing.T) {
+	l := NewActivityLog(nil)
+	gate := make(chan struct{})
+	id := l.Run(KindRemove, "shop/a", "Remove shop/a and its data", func(ctx context.Context) (string, error) {
+		fmt.Fprintln(ProgressWriter(ctx), "Container pv-shop-a-web-1  Removing")
+		<-gate
+		return "removed shop/a", nil
+	})
+	waitFor(t, func() bool { a, _ := l.Get(id); return a.Progress != "" })
+	if a, _ := l.Get(id); a.Outcome != Running || a.Title != "Remove shop/a and its data" || a.Who != WhoApp || a.Kind != KindRemove {
+		t.Fatalf("running %+v", a)
+	}
+	close(gate)
+	waitFor(t, func() bool { a, _ := l.Get(id); return a.Outcome == OK && a.Message == "removed shop/a" })
+	id = l.Run(KindSharedRestart, "keycloak", "", func(ctx context.Context) (string, error) { return "", errors.New("no such service") })
+	waitFor(t, func() bool { a, _ := l.Get(id); return a.Outcome == Failed && a.Error == "no such service" })
+}

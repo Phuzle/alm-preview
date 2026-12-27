@@ -12,7 +12,13 @@ const verbs: Record<string, [running: string, done: string, failed: string]> = {
   use: ["Switching to", "Switched to", "Couldn't switch to"],
   remove: ["Removing", "Removed", "Couldn't remove"],
   shared: ["Changing shared service", "Changed shared service", "Couldn't change shared service"],
+  "shared-sleep": ["Putting to sleep shared service", "Put to sleep shared service", "Couldn't put to sleep shared service"],
+  "shared-wake": ["Waking shared service", "Woke shared service", "Couldn't wake shared service"],
+  "shared-restart": ["Restarting shared service", "Restarted shared service", "Couldn't restart shared service"],
 }
+
+/** Is it a shared service's action (its target is the service's name)? */
+export const isShared = (kind: string) => kind === "shared" || kind.startsWith("shared-")
 
 /** The part after the project: "shop/payments" → "payments". */
 export function shortTarget(target: string): string {
@@ -21,8 +27,11 @@ export function shortTarget(target: string): string {
 }
 
 /** "Waking payments…", "Woke shop/payments", "Couldn't wake shop/payments". */
-export function describe(a: Pick<Activity, "kind" | "target" | "outcome">, short = false): string {
-  const v = verbs[a.kind] ?? [`Running ${a.kind} on`, `Ran ${a.kind} on`, `${a.kind} failed on`]
+export function describe(a: Pick<Activity, "kind" | "target" | "outcome" | "title">, short = false): string {
+  const known = verbs[a.kind]
+  // A kind this app has no words for: the caller's own title, if it gave one.
+  if (!known && a.title) return a.outcome === "running" ? `${a.title}…` : a.outcome === "failed" ? `Failed: ${a.title}` : a.title
+  const v = known ?? [`Running ${a.kind} on`, `Ran ${a.kind} on`, `${a.kind} failed on`]
   const t = short ? shortTarget(a.target) : a.target
   if (a.outcome === "running") return `${v[0]} ${t}…`
   return `${a.outcome === "failed" ? v[2] : v[1]} ${t}`

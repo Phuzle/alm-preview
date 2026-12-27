@@ -3,7 +3,7 @@ import { Link } from "@/components/app/router"
 import { Skeleton } from "@/components/ui/skeleton"
 import type { Activity, ActivityList } from "@/lib/api-types"
 import { pagePath } from "@/lib/api"
-import { ago, describe, split, took, who } from "@/lib/activity"
+import { ago, describe, isShared, split, took, who } from "@/lib/activity"
 import { useApi } from "@/lib/query"
 import { useNow } from "@/lib/use-now"
 import { cn } from "@/lib/utils"
@@ -21,7 +21,7 @@ function Outcome({ outcome }: { outcome: string }) {
 
 /** A preview's ID links to its page; a shared service's name to Shared services. */
 function Target({ a }: { a: Activity }) {
-  const to = a.kind === "shared" ? "/shared" : a.target.includes("/") ? pagePath(a.target) : null
+  const to = isShared(a.kind) ? "/shared" : a.target.includes("/") ? pagePath(a.target) : null
   if (!to) return <span className="font-mono">{a.target}</span>
   return (
     <Link to={to} className="font-mono text-indigo-700 underline-offset-2 hover:underline dark:text-indigo-300">
@@ -46,7 +46,9 @@ function Row({ a, now, focused }: { a: Activity; now: number; focused: boolean }
           aria-hidden="true"
           className={cn("size-2 shrink-0 rounded-full", running ? "animate-pulse bg-indigo-400" : a.outcome === "failed" ? "bg-red-500" : "bg-green-500")}
         />
-        <span className="text-sm font-medium">{describe(a)}</span>
+        <span className="text-sm font-medium" title={a.title || undefined}>
+          {describe(a)}
+        </span>
         <Outcome outcome={a.outcome} />
         <span className="grow" />
         <span className="text-xs text-muted-foreground tabular-nums" title={new Date(a.started).toLocaleString()}>

@@ -12,6 +12,7 @@ export interface Activity {
   kind: string
   target: string
   who: string
+  title?: string
   started: string
   finished?: string
   outcome: string

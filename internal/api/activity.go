@@ -47,6 +47,10 @@ const (
 	KindUse     = "use"
 	KindRemove  = "remove"
 	KindShared  = "shared" // a shared service's action; Target names it
+	// W1c's shared-service actions; Target is the service's name.
+	KindSharedSleep   = "shared-sleep"
+	KindSharedWake    = "shared-wake"
+	KindSharedRestart = "shared-restart"
 )
 
 // Who started an action.
@@ -67,9 +71,10 @@ const (
 // Activity is one entry of the log, as GET /api/activity sends it.
 type Activity struct {
 	ID       string    `json:"id"`
-	Kind     string    `json:"kind"`   // start, stop, restart, sleep, wake, use, remove, shared…
-	Target   string    `json:"target"` // a preview's ID ("shop/checkout") or a shared service's name
-	Who      string    `json:"who"`    // app, extension, cli or service
+	Kind     string    `json:"kind"`            // start, stop, restart, sleep, wake, use, remove, shared…
+	Target   string    `json:"target"`          // a preview's ID ("shop/checkout") or a shared service's name
+	Who      string    `json:"who"`             // app, extension, cli or service
+	Title    string    `json:"title,omitempty"` // the caller's own words for it, if any
 	Started  time.Time `json:"started"`
 	Finished time.Time `json:"finished,omitzero"`
 	Outcome  string    `json:"outcome"`            // running, ok or failed
@@ -310,6 +315,27 @@ func shortError(err error) string {
 		s = string(r[:299]) + "…"
 	}
 	return s
+}
+
+// Run starts fn in the service as an activity and returns its ID at once:
+// the shape of W1c's LongRunner, so `s.Long = s.Activity` wires it. fn gets
+// ActionTimeout and a progress writer (ProgressWriter). Who is the
+// dashboard: remove and shared-service actions are only offered there. The
+// caller pokes the snapshot poller itself, as before.
+func (l *ActivityLog) Run(kind, target, title string, fn func(ctx context.Context) (string, error)) string {
+	e := l.Start(kind, target, WhoApp)
+	if title != "" {
+		l.mu.Lock()
+		e.a.Title = oneLine(title, 200)
+		l.mu.Unlock()
+		l.announce(e.ID())
+	}
+	go func() {
+		ctx, cancel := context.WithTimeout(WithProgress(context.Background(), e.Progress), ActionTimeout)
+		defer cancel()
+		e.Finish(fn(ctx))
+	}()
+	return e.ID()
 }
 
 // ---- progress through a context ----

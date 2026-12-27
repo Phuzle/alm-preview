@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test"
-import { ago, describe as words, duration, shortTarget, split, took, who } from "./activity"
+import { ago, describe as words, duration, isShared, shortTarget, split, took, who } from "./activity"
 
 test("describe", () => {
   expect(words({ kind: "wake", target: "shop/payments", outcome: "running" }, true)).toBe("Waking payments…")
@@ -7,6 +7,8 @@ test("describe", () => {
   expect(words({ kind: "remove", target: "shop/x", outcome: "failed" })).toBe("Couldn't remove shop/x")
   expect(words({ kind: "frobnicate", target: "a/b", outcome: "ok" })).toBe("Ran frobnicate on a/b")
   expect(shortTarget("keycloak")).toBe("keycloak")
+  expect(words({ kind: "shared-restart", target: "keycloak", outcome: "running" })).toBe("Restarting shared service keycloak…")
+  expect(words({ kind: "new-thing", target: "a/b", outcome: "failed", title: "Do the new thing" })).toBe("Failed: Do the new thing")
 })
 
 test("durations", () => {
@@ -32,4 +34,6 @@ test("split and who", () => {
   expect(split(null)).toEqual({ running: [], done: [] })
   expect(who("extension")).toBe("from the extension")
   expect(who("robot")).toBe("by robot")
+  expect(isShared("shared-wake")).toBe(true)
+  expect(isShared("start")).toBe(false)
 })
