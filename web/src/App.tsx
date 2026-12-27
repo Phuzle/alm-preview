@@ -14,8 +14,8 @@ import { SignInPage } from "@/pages/sign-in"
 const PreviewsPage = lazy(() => import("@/pages/previews"))
 const PreviewPage = lazy(() => import("@/pages/preview"))
 const SharedPage = lazy(() => import("@/pages/placeholders").then((m) => ({ default: m.SharedPage })))
-const ActivityPage = lazy(() => import("@/pages/placeholders").then((m) => ({ default: m.ActivityPage })))
-const SettingsPage = lazy(() => import("@/pages/placeholders").then((m) => ({ default: m.SettingsPage })))
+const ActivityPage = lazy(() => import("@/pages/activity"))
+const SettingsPage = lazy(() => import("@/pages/settings"))
 const NotFoundPage = lazy(() => import("@/pages/placeholders").then((m) => ({ default: m.NotFoundPage })))
 
 const titles: Record<string, string> = { previews: "Previews", shared: "Shared services", activity: "Activity", settings: "Settings", notfound: "Not found" }
