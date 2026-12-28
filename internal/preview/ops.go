@@ -25,6 +25,7 @@ type Row struct {
 	State   string            `json:"state"`
 	Current bool              `json:"current"`
 	URLs    map[string]string `json:"urls"`
+	URL     string            `json:"url,omitempty"` // the public service's
 	Memory  string            `json:"memory,omitempty"`
 	Missing bool              `json:"folder_missing,omitempty"`
 	Updated time.Time         `json:"updated,omitzero"` // last up, stop, sleep or wake
@@ -78,6 +79,9 @@ func (e *Env) List(ctx context.Context, project string, memory bool) ([]Row, err
 		r.Current = st.Projects[p.Project] != nil && st.Projects[p.Project].Current == p.ID
 		for _, n := range p.ServiceNames() {
 			r.URLs[n] = naming.URL(p.Services[n].Host)
+			if p.Services[n].Public {
+				r.URL = r.URLs[n]
+			}
 		}
 		if memory {
 			r.Memory = sumMemory(containersOf[p.ID], mem)

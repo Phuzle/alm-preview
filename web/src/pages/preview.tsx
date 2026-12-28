@@ -187,7 +187,7 @@ export default function PreviewPage({ project, slug, tab }: { project: string; s
   const row = list.data?.previews?.find((r) => r.id === id)
   const unknown = status.isError && !!st
   const look = unknown || (status.isError && !st) ? classify("") : classify(st?.state ?? row?.state)
-  const publicUrl = st?.services?.find((s) => s.public)?.url ?? st?.services?.find((s) => s.url)?.url ?? Object.values(row?.urls ?? {})[0]
+  const publicUrl = st?.services?.find((s) => s.public)?.url ?? st?.services?.find((s) => s.url)?.url ?? row?.url ?? Object.values(row?.urls ?? {})[0]
   const sleeping = look.kind === "asleep"
   const stopped = look.kind === "stopped" || look.kind === "down"
 

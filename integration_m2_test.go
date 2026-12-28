@@ -385,7 +385,7 @@ func TestIntegrationRoute(t *testing.T) {
 	if strings.Contains(string(links), project) {
 		t.Fatalf("links left in alm:\n%s", links)
 	}
-	if out, _ := exec.Command("docker", "network", "inspect", "alm-pv-shared").CombinedOutput(); !strings.Contains(string(out), "No such network") && !strings.Contains(string(out), "not found") {
+	if out, _ := exec.Command("docker", "network", "inspect", "alm-pv-shared").CombinedOutput(); !sharedNetBefore && !strings.Contains(string(out), "No such network") && !strings.Contains(string(out), "not found") {
 		t.Fatalf("shared network left: %s", out)
 	}
 }
@@ -475,7 +475,7 @@ func TestIntegrationSharedKeycloak(t *testing.T) {
 	links, _ := proxyLs(almBin, "--json").Output()
 	nets, _ := exec.Command("docker", "network", "ls", "--format", "{{.Name}}").Output()
 	if strings.Contains(string(left), sso) || strings.Contains(string(left), app) || strings.Contains(string(links), sso) ||
-		strings.Contains(string(links), app) || strings.Contains(string(nets), "alm-pv-shared") {
+		strings.Contains(string(links), app) || (!sharedNetBefore && strings.Contains(string(nets), "alm-pv-shared")) {
 		t.Fatalf("left behind:\n%s\n%s\n%s", left, nets, links)
 	}
 	t.Logf("whole test %s", time.Since(start).Round(time.Second))
@@ -537,3 +537,7 @@ func adminRedirects(t *testing.T, kc string) string {
 	b, _ := io.ReadAll(resp.Body)
 	return string(b)
 }
+
+// sharedNetBefore: the shared network was there before the tests (another
+// preview on this machine uses it), so they can't expect it to go.
+var sharedNetBefore = exec.Command("docker", "network", "inspect", "alm-pv-shared").Run() == nil

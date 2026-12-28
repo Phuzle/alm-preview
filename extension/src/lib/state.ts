@@ -10,6 +10,7 @@ export interface Row {
   state: string;
   current: boolean;
   urls: Record<string, string>;
+  url?: string; // the public service's
   memory?: string;
   folder_missing?: boolean;
 }
@@ -174,8 +175,9 @@ export function byProject(rows: Row[]): ProjectGroup[] {
   return out;
 }
 
-/** publicURL is a preview's main address: the shortest URL is the public one. */
+/** publicURL is a preview's main address: its public service's, else the shortest. */
 export function publicURL(row: Row): string | undefined {
+  if (row.url) return row.url;
   const urls = Object.values(row.urls ?? {});
   if (urls.length === 0) return undefined;
   return urls.reduce((a, b) => (b.length < a.length ? b : a));

@@ -119,6 +119,7 @@ export interface Row {
   state: string
   current: boolean
   urls: Record<string, string> | null
+  url?: string
   memory?: string
   folder_missing?: boolean
   updated?: string

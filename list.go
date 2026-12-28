@@ -91,10 +91,10 @@ func parseLs(f *flags) (*lsOpts, error) {
 
 // lsValues is a row as the fields of --format and the filters.
 func lsValues(r preview.Row, human bool) map[string]string {
-	url := ""
+	url := r.URL
 	for _, u := range r.URLs {
-		if url == "" || len(u) < len(url) {
-			url = u // the public URL is the shortest
+		if r.URL == "" && (url == "" || len(u) < len(url)) {
+			url = u // no public service: the shortest
 		}
 	}
 	dir := r.Dir

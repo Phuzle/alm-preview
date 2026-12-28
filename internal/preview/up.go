@@ -96,7 +96,13 @@ func (e *Env) MakePlan(dir string, o UpOptions) (*Plan, error) {
 		}
 		p.Hosts[name] = naming.Host(m.Name, slug, name, m.Services[name].Public)
 	}
-	if err := hostsFree(st, id, p.Hosts); err != nil {
+	own := map[string]string{} // a shared service's address is its provider's
+	for name, h := range p.Hosts {
+		if _, shared := p.Shares[name]; !shared {
+			own[name] = h
+		}
+	}
+	if err := hostsFree(st, id, own); err != nil {
 		return nil, err
 	}
 	vars := tmpl.New(m.Name, slug, p.Hosts)

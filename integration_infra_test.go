@@ -71,7 +71,7 @@ start:
   overrides: [`+project+`/override.yml]
 services:
   web: {container_port: 80, port_env: WEB_PORT, public: true}
-  api: {container_port: 80, port_env: API_PORT, host: infra}
+  api: {container_port: 80, port_env: API_PORT, host: infra, shareable: true}
 hooks:
   on_create: echo "$PV_ID $PV_KEY $PV_URL_API" > `+marks+`/"$PV_KEY"
   on_purge: rm `+marks+`/"$PV_KEY"
@@ -113,6 +113,15 @@ hooks:
 	if out, err := h.run(other, "", "up"); err == nil || !strings.Contains(out, "address is taken") {
 		t.Fatalf("a second holder of %s: %v\n%s", fixed, err, out)
 	}
+
+	// A consumer of the fixed-address service isn't refused its address.
+	sharer := filepath.Join(tmp, "sharer")
+	gitCmd(t, repo, "worktree", "add", "-q", "-b", "sharer", sharer)
+	t.Cleanup(func() { h.run(tmp, "", "down", project+"/sharer", "--volumes", "--yes") })
+	if out, err := h.run(sharer, "", "up", "--share", "api="+mainID); err != nil {
+		t.Fatalf("a consumer of %s was refused: %v\n%s", fixed, err, out)
+	}
+	h.must(tmp, "down", project+"/sharer", "--yes")
 
 	// Changing the override needs approval again.
 	os.WriteFile(filepath.Join(pdir, project, "override.yml"), []byte("services: {}\n"), 0o644)
