@@ -8,6 +8,7 @@
 
 @theme inline {
   --color-brand: var(--brand);
+  --color-subtle: var(--subtle);
   --color-logs: var(--logs);
   --font-heading: var(--font-sans);
   --font-sans: "Geist Variable", ui-sans-serif, system-ui, sans-serif;
@@ -55,8 +56,9 @@
 :root {
   --brand: #4f46e5;
   --logs: #fafafa;
-  --background: oklch(1 0 0);
+  --background: #f6f6f8;
   --foreground: oklch(0.145 0 0);
+  --subtle: #6b6b76;
   --card: oklch(1 0 0);
   --card-foreground: oklch(0.145 0 0);
   --popover: oklch(1 0 0);
@@ -91,8 +93,9 @@
 
 /* The mockup's dark look: near-black with an indigo accent. */
 .dark {
-  --background: #0c0c10;
-  --foreground: #f4f4f5;
+  --background: #08080b;
+  --subtle: #8b8b95;
+  --foreground: #ededf0;
   --card: #121217;
   --card-foreground: #f4f4f5;
   --popover: #141419;
@@ -133,12 +136,175 @@
   body {
     @apply bg-background text-foreground antialiased;
   }
-  .dark body {
-    background:
-      radial-gradient(900px 500px at 70% -10%, #312e8166 0%, transparent 60%) no-repeat,
-      var(--background);
-  }
   html {
     @apply font-sans;
+  }
+}
+
+/* The dashboard's look (docs/ui-conventions.md and docs/mockups). */
+@layer components {
+  .glass {
+    border-radius: 18px;
+    border: 1px solid rgb(15 15 30 / 0.08);
+    background: rgb(255 255 255 / 0.72);
+    box-shadow:
+      0 1px 2px rgb(15 15 30 / 0.04),
+      0 12px 32px rgb(30 30 60 / 0.07);
+    backdrop-filter: blur(16px) saturate(1.2);
+  }
+  .dark .glass {
+    border-color: rgb(255 255 255 / 0.07);
+    background: rgb(22 22 28 / 0.62);
+    box-shadow:
+      0 1px 0 rgb(255 255 255 / 0.04) inset,
+      0 12px 40px rgb(0 0 0 / 0.35);
+  }
+
+  /* The soft indigo light behind the page. */
+  .halo {
+    background:
+      radial-gradient(380px 280px at 30% 0, rgb(99 102 241 / 0.12), transparent 70%),
+      radial-gradient(260px 210px at 95% 30%, rgb(56 189 248 / 0.05), transparent 70%);
+    filter: blur(40px);
+  }
+  .dark .halo {
+    background:
+      radial-gradient(380px 280px at 30% 0, rgb(99 102 241 / 0.22), transparent 70%),
+      radial-gradient(260px 210px at 95% 30%, rgb(56 189 248 / 0.08), transparent 70%);
+  }
+
+  /* A segmented control: a well of tabs. */
+  .well {
+    display: flex;
+    gap: 2px;
+    padding: 3px;
+    border-radius: 12px;
+    background: rgb(15 15 30 / 0.06);
+  }
+  .dark .well {
+    background: rgb(0 0 0 / 0.35);
+  }
+  .seg {
+    display: inline-flex;
+    height: 30px;
+    align-items: center;
+    gap: 6px;
+    padding: 0 12px;
+    border-radius: 9px;
+    font-size: 13px;
+    color: var(--muted-foreground);
+    text-decoration: none;
+    white-space: nowrap;
+    transition: color 0.15s;
+  }
+  .seg:hover {
+    color: var(--foreground);
+  }
+  .seg[aria-current="page"],
+  .seg[aria-selected="true"] {
+    background: #fff;
+    color: var(--foreground);
+    box-shadow: 0 1px 2px rgb(15 15 30 / 0.08);
+  }
+  .dark .seg[aria-current="page"],
+  .dark .seg[aria-selected="true"] {
+    background: rgb(255 255 255 / 0.09);
+    color: #fff;
+    box-shadow: none;
+  }
+  .seg:focus-visible,
+  .btn:focus-visible {
+    outline: 2px solid var(--ring);
+    outline-offset: 1px;
+  }
+
+  .btn {
+    display: inline-flex;
+    height: 36px;
+    flex-shrink: 0;
+    align-items: center;
+    gap: 8px;
+    padding: 0 16px;
+    border-radius: 10px;
+    border: 1px solid rgb(15 15 30 / 0.1);
+    background: rgb(255 255 255 / 0.6);
+    font-size: 13px;
+    font-weight: 500;
+    color: var(--foreground);
+    white-space: nowrap;
+    text-decoration: none;
+  }
+  .btn:hover {
+    background: rgb(255 255 255 / 0.9);
+  }
+  .dark .btn {
+    border-color: rgb(255 255 255 / 0.1);
+    background: rgb(255 255 255 / 0.04);
+  }
+  .dark .btn:hover {
+    background: rgb(255 255 255 / 0.08);
+  }
+  .btn.btn-primary,
+  .dark .btn.btn-primary {
+    border-color: #6366f1;
+    background: #6366f1;
+    color: #fff;
+  }
+  .btn.btn-primary:hover {
+    background: #5457e8;
+  }
+
+  .link {
+    color: #4f46e5;
+    text-decoration: none;
+  }
+  .dark .link {
+    color: #c7d2fe;
+  }
+  .link:hover {
+    text-decoration: underline;
+  }
+
+  /* DataTable (components/app/data-table.tsx). */
+  .dt {
+    width: 100%;
+    border-collapse: separate;
+    border-spacing: 0;
+    font-size: 14px;
+    font-variant-numeric: tabular-nums;
+    --row-h: 64px;
+  }
+  .dt[data-size="sm"] {
+    --row-h: 56px;
+  }
+  .dt thead th {
+    padding: 14px 20px 10px;
+    text-align: left;
+    font-size: 12px;
+    font-weight: 400;
+    color: var(--subtle);
+  }
+  .dt tbody th,
+  .dt tbody td {
+    height: var(--row-h);
+    padding: 0 20px;
+    border-top: 1px solid rgb(15 15 30 / 0.07);
+    vertical-align: middle;
+  }
+  .dark .dt tbody th,
+  .dark .dt tbody td {
+    border-color: rgb(255 255 255 / 0.06);
+  }
+  .dt tbody tr:hover > *,
+  .dt tbody tr:focus-within > * {
+    background: rgb(15 15 30 / 0.025);
+  }
+  .dark .dt tbody tr:hover > *,
+  .dark .dt tbody tr:focus-within > * {
+    background: rgb(255 255 255 / 0.025);
+  }
+  /* The row J/K moved to: a bar on its left edge. */
+  .dt tbody tr:has([data-nav-link]:focus-visible) > :first-child {
+    box-shadow: inset 2px 0 0 #6366f1;
   }
 }

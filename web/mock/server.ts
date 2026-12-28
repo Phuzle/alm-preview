@@ -5,6 +5,7 @@
 //
 // Switch scenario from the browser or a script:
 //   /__mock?s=normal | docker-unknown | api-gone | signed-out
+//   /__mock?count=0 | 1 | 40 | sample (how many previews there are)
 //             | plan-changed (a remove is refused: the list changed)
 //             | remove-fails (the remove runs and fails)
 // and add activity: /__mock?activity=busy (a wake running) | empty | sample
@@ -146,6 +147,31 @@ const shares: Sh[] = [
   { provider: "shop/search-v2", service: "api", users: [] },
   { provider: "mail/main", service: "mailpit", users: [] },
 ]
+
+const samplePreviews = previews.slice()
+
+// count=40: many previews over a few projects, in every state.
+function manyPreviews(n: number): Pv[] {
+  const projects = ["shop", "docs-site", "mail", "billing", "search"]
+  const states = ["running", "running", "running", "sleeping", "stopped", "partial (1/2 running)", "failed, running", "starting"]
+  return Array.from({ length: n }, (_, i) => {
+    const project = projects[i % projects.length]
+    const slug = i < projects.length ? "main" : `feat-${String(i).padStart(2, "0")}`
+    const state = states[i % states.length]
+    return {
+      id: `${project}/${slug}`,
+      branch: slug === "main" ? "main" : `feat/${slug}`,
+      commit: (0xabc0000 + i * 7919).toString(16).slice(0, 7),
+      state,
+      memory: state === "running" ? `${100 + i * 13}MiB` : undefined,
+      error: state.startsWith("failed") ? "api exited 1" : undefined,
+      services: [
+        { name: "web", state: state === "stopped" ? "exited" : "running", public: true },
+        { name: "api", state: state === "stopped" ? "exited" : "running", health: "healthy" },
+      ],
+    }
+  })
+}
 
 let scenario: Scenario = (process.env.MOCK_SCENARIO as Scenario) || "normal"
 let settings = { theme: "system", banner: false, shortcuts: true, sleep_after: "2h" }
@@ -422,6 +448,12 @@ async function handle(req: IncomingMessage, res: ServerResponse): Promise<boolea
     if (act === "sample") acts = sampleActs()
     if (act === "busy") startAct("wake", "docs-site/new-nav", "extension", 1000, () => ({ message: "docs-site/new-nav is awake" }))
     if (act) activityStale("x")
+    const count = url.searchParams.get("count")
+    if (count) {
+      const next = count === "sample" ? samplePreviews : count === "1" ? samplePreviews.slice(0, 1) : manyPreviews(Number(count) || 0)
+      previews.splice(0, previews.length, ...next)
+      stale("previews", ["/api/previews", "/api/shared"])
+    }
     const s = url.searchParams.get("s") as Scenario | null
     if (s) {
       scenario = s
@@ -640,46 +672,48 @@ function startAction(kind: string, target: string, title: string, ms: number, fn
 
 function sharedRows() {
   const unknown = scenario === "docker-unknown"
-  return shares.map((sh) => {
-    const p = previews.find((x) => x.id === sh.provider)!
-    const svc = p.services.find((s) => s.name === sh.service)!
-    const asleep = p.state.startsWith("sleeping")
-    const users = sh.users
-      .filter((u) => previews.some((x) => x.id === u.id))
-      .map((u) => {
-        const c = previews.find((x) => x.id === u.id)!
-        const state = unknown ? "not known" : u.id === "docs-site/old" ? "down (data kept)" : c.state
-        return { id: u.id, service: u.service, state, stub: u.stub, hook_error: u.hook_error ?? "" }
-      })
-    const live = users.filter((u) => !u.state.startsWith("down"))
-    const wired = (sh.wired ?? []).filter((w) => previews.some((x) => x.id === w))
-    const breaks = [
-      ...live.map((u) =>
-        u.stub === "inert"
-          ? `${u.id}: calls to ${sh.provider}'s ${sh.service} fail (its ${u.service} points there directly)`
-          : `${u.id}: its ${u.service} stops answering (the forwarder to ${sh.provider}'s ${sh.service} turns unhealthy)`,
-      ),
-      ...wired.map((w) => `${w} is wired to ${sh.provider}: its calls there fail`),
-    ]
-    const refusedBy = [...live.map((u) => u.id)]
-    return {
-      provider: sh.provider,
-      service: sh.service,
-      url: `https://${host(p, svc)}`,
-      alias: `${sh.service}.${sh.provider.replace("/", "-")}`,
-      state: unknown ? "not known" : asleep ? "exited" : svc.state === "running" ? `running${svc.health ? `, ${svc.health}` : ""}` : svc.state,
-      provider_state: unknown ? "not known" : p.state,
-      asleep,
-      users,
-      wired,
-      breaks,
-      sleep_refused: refusedBy.length
-        ? `previews use its shared services over Docker's network, which wouldn't wake it: ${refusedBy.join(", ")}`
-        : wired.length
-          ? `previews are wired to it over Docker's network, which wouldn't wake it: ${wired.join(", ")}`
-          : "",
-    }
-  })
+  return shares
+    .filter((sh) => previews.some((x) => x.id === sh.provider && x.services.some((v) => v.name === sh.service)))
+    .map((sh) => {
+      const p = previews.find((x) => x.id === sh.provider)!
+      const svc = p.services.find((s) => s.name === sh.service)!
+      const asleep = p.state.startsWith("sleeping")
+      const users = sh.users
+        .filter((u) => previews.some((x) => x.id === u.id))
+        .map((u) => {
+          const c = previews.find((x) => x.id === u.id)!
+          const state = unknown ? "not known" : u.id === "docs-site/old" ? "down (data kept)" : c.state
+          return { id: u.id, service: u.service, state, stub: u.stub, hook_error: u.hook_error ?? "" }
+        })
+      const live = users.filter((u) => !u.state.startsWith("down"))
+      const wired = (sh.wired ?? []).filter((w) => previews.some((x) => x.id === w))
+      const breaks = [
+        ...live.map((u) =>
+          u.stub === "inert"
+            ? `${u.id}: calls to ${sh.provider}'s ${sh.service} fail (its ${u.service} points there directly)`
+            : `${u.id}: its ${u.service} stops answering (the forwarder to ${sh.provider}'s ${sh.service} turns unhealthy)`,
+        ),
+        ...wired.map((w) => `${w} is wired to ${sh.provider}: its calls there fail`),
+      ]
+      const refusedBy = [...live.map((u) => u.id)]
+      return {
+        provider: sh.provider,
+        service: sh.service,
+        url: `https://${host(p, svc)}`,
+        alias: `${sh.service}.${sh.provider.replace("/", "-")}`,
+        state: unknown ? "not known" : asleep ? "exited" : svc.state === "running" ? `running${svc.health ? `, ${svc.health}` : ""}` : svc.state,
+        provider_state: unknown ? "not known" : p.state,
+        asleep,
+        users,
+        wired,
+        breaks,
+        sleep_refused: refusedBy.length
+          ? `previews use its shared services over Docker's network, which wouldn't wake it: ${refusedBy.join(", ")}`
+          : wired.length
+            ? `previews are wired to it over Docker's network, which wouldn't wake it: ${wired.join(", ")}`
+            : "",
+      }
+    })
 }
 
 function removePlan(p: Pv, data: boolean) {
