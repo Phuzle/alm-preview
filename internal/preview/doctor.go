@@ -145,6 +145,9 @@ func (e *Env) Doctor(ctx context.Context, dir string) []Check {
 			for _, f := range m.Start.Compose {
 				args = append(args, "-f", f)
 			}
+			for _, pr := range m.Start.Profiles { // as up passes them
+				args = append(args, "--profile", pr)
+			}
 			if f := m.Start.EnvFile; f != "" {
 				if _, err := os.Stat(filepath.Join(m.Root, f)); err == nil {
 					args = append(args, "--env-file", f)
