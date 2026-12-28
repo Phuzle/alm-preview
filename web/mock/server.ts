@@ -167,7 +167,7 @@ function manyPreviews(n: number): Pv[] {
       error: state.startsWith("failed") ? "api exited 1" : undefined,
       services: [
         { name: "web", state: state === "stopped" ? "exited" : "running", public: true },
-        { name: "api", state: state === "stopped" ? "exited" : "running", health: "healthy" },
+        { name: "api", state: state === "stopped" || state.startsWith("partial") ? "exited" : "running", health: "healthy" },
       ],
     }
   })
@@ -319,8 +319,22 @@ function row(p: Pv) {
     state: p.state,
     current: !!p.current,
     urls,
+    url: p.services.filter((s) => s.public).map((s) => urls[s.name])[0],
     memory: p.memory,
+    services_up: p.services.filter((s) => s.state === "running").length,
+    services_total: p.services.length,
+    trouble: troubleOf(p),
   }
+}
+
+// Like the API: what is wrong, only while the preview fails.
+function troubleOf(p: Pv): string | undefined {
+  if (!/^(failed|unhealthy|partial)/.test(p.state)) return undefined
+  const sick = p.services.find((s) => s.health === "unhealthy")
+  if (sick) return `${sick.name} unhealthy`
+  const down = p.services.find((s) => s.state !== "running")
+  if (down) return `${down.name} exited 1 · 3 min ago`
+  return p.error
 }
 
 function status(p: Pv) {

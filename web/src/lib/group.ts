@@ -1,5 +1,5 @@
 import type { Row } from "./api-types"
-import { classify, kindOrder, matchesFilter, type Filter, type StateLook } from "./states"
+import { classify, matchesFilter, type Filter, type StateLook } from "./states"
 
 export interface Card {
   row: Row
@@ -14,7 +14,8 @@ export interface Group {
   failing: number
 }
 
-/** Previews grouped by project, failing first (projects and cards). When
+/** Previews grouped by project: trouble first, then by name (projects and
+ * previews). When
  * the list couldn't be read (unknown), every state is "not known". */
 export function groupPreviews(rows: Row[], opts: { filter: Filter; q: string; unknown: boolean }): Group[] {
   const q = opts.q.trim().toLowerCase()
@@ -39,7 +40,7 @@ export function groupPreviews(rows: Row[], opts: { filter: Filter; q: string; un
   }
   const groups = [...by.values()]
   for (const g of groups) {
-    g.cards.sort((a, b) => kindOrder[a.look.kind] - kindOrder[b.look.kind] || Number(b.row.current) - Number(a.row.current) || a.slug.localeCompare(b.slug))
+    g.cards.sort((a, b) => Number(b.look.kind === "failing") - Number(a.look.kind === "failing") || a.slug.localeCompare(b.slug))
   }
   groups.sort((a, b) => Number(b.failing > 0) - Number(a.failing > 0) || a.project.localeCompare(b.project))
   return groups
@@ -53,4 +54,35 @@ function parentDir(d: string): string {
 /** Shortens /Users/NAME/... to ~/... for display. */
 export function tildify(p: string): string {
   return p.replace(/^\/(Users|home)\/[^/]+/, "~")
+}
+
+const units: Record<string, number> = { B: 1, KiB: 1024, KB: 1000, MiB: 1024 ** 2, MB: 1000 ** 2, GiB: 1024 ** 3, GB: 1000 ** 3, TiB: 1024 ** 4 }
+
+/** Bytes in docker's memory figure ("398MiB", "1.5 GiB"), or null. */
+export function memBytes(s: string | undefined): number | null {
+  const m = /^([\d.]+)\s*([KMGT]i?B|B)$/.exec((s ?? "").trim())
+  if (!m) return null
+  const n = Number(m[1]) * (units[m[2]] ?? NaN)
+  return Number.isFinite(n) ? n : null
+}
+
+/** A byte count as "22 MiB", "1.5 GiB". */
+export function formatBytes(n: number): string {
+  if (n < 1024 ** 2) return `${Math.round(n / 1024)} KiB`
+  if (n < 1024 ** 3) return `${Math.round(n / 1024 ** 2)} MiB`
+  return `${(n / 1024 ** 3).toFixed(1).replace(/\.0$/, "")} GiB`
+}
+
+/** The rows' memory added up, or "" while none is known. */
+export function totalMemory(rows: Row[]): string {
+  let sum = 0
+  let any = false
+  for (const r of rows) {
+    const b = memBytes(r.memory)
+    if (b !== null) {
+      sum += b
+      any = true
+    }
+  }
+  return any ? formatBytes(sum) : ""
 }

@@ -11,9 +11,11 @@ const snap: Snapshot = {
       branch: "feat/checkout",
       state: "running",
       current: false,
+      services_up: 2,
+      services_total: 2,
       urls: { web: "https://checkout.shop.localhost", api: "https://api.checkout.shop.localhost" },
     },
-    { id: "hello/main", project: "hello", dir: "/y", state: "sleeping", current: true, urls: null },
+    { id: "hello/main", project: "hello", dir: "/y", state: "sleeping", current: true, urls: null, services_up: 0, services_total: 2 },
   ],
   hosts: [
     { host: "checkout.shop.localhost", id: "shop/checkout", project: "shop", slug: "checkout", service: "web" },

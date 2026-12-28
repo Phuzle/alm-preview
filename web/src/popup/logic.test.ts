@@ -2,7 +2,17 @@ import { describe, expect, test } from "bun:test"
 import type { HostInfo, Row, RuleRow, Snapshot } from "@/lib/api-types"
 import { backendNote, backendsFor, control, filterBackends, findHost, formatCode, headerFor, previewPage, shortList, tabProblem, type TabHeader } from "./logic"
 
-const row = (id: string, state: string, branch = ""): Row => ({ id, project: id.split("/")[0], dir: "/x", state, current: false, urls: {}, branch })
+const row = (id: string, state: string, branch = ""): Row => ({
+  id,
+  project: id.split("/")[0],
+  dir: "/x",
+  state,
+  current: false,
+  urls: {},
+  branch,
+  services_up: 0,
+  services_total: 0,
+})
 const host = (id: string, service = "web"): HostInfo => {
   const [project, slug] = id.split("/")
   return { host: `${slug}.${project}.localhost`, id, project, slug, service, public: true }

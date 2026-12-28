@@ -28,12 +28,18 @@ export function classify(state: string | undefined | null): StateLook {
 // Failing first, then what is changing, then the rest.
 export const kindOrder: Record<Kind, number> = { failing: 0, starting: 1, running: 2, asleep: 3, stopped: 4, down: 5, unknown: 6 }
 
-export const filters = ["all", "running", "asleep", "failing", "stopped"] as const
+export const filters = ["all", "running", "asleep", "broken"] as const
 export type Filter = (typeof filters)[number]
+
+/** The filter in the page's address; the old "failing" means broken. */
+export function parseFilter(v: string | null): Filter {
+  if (v === "failing") return "broken"
+  return (filters as readonly string[]).includes(v ?? "") ? (v as Filter) : "all"
+}
 
 export function matchesFilter(kind: Kind, f: Filter): boolean {
   if (f === "all") return true
   if (f === "running") return kind === "running" || kind === "starting"
-  if (f === "stopped") return kind === "stopped" || kind === "down"
+  if (f === "broken") return kind === "failing"
   return kind === f
 }
