@@ -26,6 +26,10 @@ type Env struct {
 	// Confirm asks the user a yes/no question. Nil means no one can answer
 	// (MCP, no terminal): anything that needs a yes is refused.
 	Confirm func(question string) bool
+	// Ask, when set, gets the text that goes with a question (what a delete
+	// would remove, the manifest to trust), so it still shows with -q, when
+	// Out is discarded.
+	Ask io.Writer
 	// WakePort is the API service's port, when it is the caller; others
 	// read it from api.json.
 	WakePort int
@@ -51,6 +55,15 @@ func (e *Env) printf(f string, a ...any) {
 	}
 }
 
+// askf writes text that a question depends on.
+func (e *Env) askf(f string, a ...any) {
+	if e.Ask != nil {
+		fmt.Fprintf(e.Ask, f, a...)
+		return
+	}
+	e.printf(f, a...)
+}
+
 func (e *Env) out() io.Writer {
 	if e.Out == nil {
 		return io.Discard
@@ -71,7 +84,7 @@ func (e *Env) checkTrust(m *manifest.Manifest) error {
 	if e.Confirm == nil {
 		return fmt.Errorf("%w: %s is new or changed since it was approved. Run `alm pv trust %s` in a terminal to review it", ErrUntrusted, m.Path, m.Root)
 	}
-	e.printf("This manifest runs code from the repository:\n  %s\n\n%s\n", m.Path, indent(m.TrustedYAML(), "  "))
+	e.askf("This manifest runs code from the repository:\n  %s\n\n%s\n", m.Path, indent(m.TrustedYAML(), "  "))
 	if !e.Confirm("Trust it and run it?") {
 		return fmt.Errorf("%w: not approved", ErrUntrusted)
 	}

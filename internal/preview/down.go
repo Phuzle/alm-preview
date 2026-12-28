@@ -214,7 +214,7 @@ func (e *Env) confirmDeletion(ds []Deletion, action string, o DownOptions, ask b
 	case e.Confirm == nil:
 		return false, nil, errors.New("this deletes data and there's no terminal to ask in; check the list with a terminal, or pass --yes:\n" + text)
 	}
-	e.printf("This deletes:\n%s", text)
+	e.askf("This deletes:\n%s", text)
 	if !e.Confirm("Delete all of it?") {
 		return false, &DownResult{Deletions: ds, Message: "nothing deleted"}, nil
 	}

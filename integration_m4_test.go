@@ -87,7 +87,7 @@ func groupTargets(t *testing.T, almBin, group string) []string {
 func rowState(t *testing.T, h *harness, dir, id string) string {
 	t.Helper()
 	var rows []preview.Row
-	json.Unmarshal([]byte(h.must(dir, "ls", "--json", "--no-memory")), &rows)
+	json.Unmarshal([]byte(h.must(dir, "ls", "-a", "--json", "--no-memory")), &rows)
 	for _, r := range rows {
 		if r.ID == id {
 			return r.State

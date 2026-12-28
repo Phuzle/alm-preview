@@ -8,6 +8,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"os"
 	"os/signal"
 	"sort"
@@ -31,17 +32,18 @@ const usage = `usage: alm preview COMMAND (or alm pv COMMAND)
      [--share SERVICE=PROJECT/SLUG[.SERVICE]]     use another preview's service instead of its own
      [--unshare SERVICE]                          run its own copy again
      [--data-from ID [--stop-source|--live-copy]] copy ID's copyable volumes into the new ones first
-  ls [--project P] [--json]                       previews: folder, branch, state, URLs, memory
+  ls [-a|-d] [-f KEY=VALUE] [--format F] [-q]     active previews: folder, branch, state, URLs,
+     [-l] [-t] [-r] [-h] [--json] [--project P]   memory (-a for all; alm pv ls --help)
   status [ID] [--json]                            services, health, links, ports
   use ID                                          point PROJECT.localhost at ID
   open [ID [SERVICE]] [--print]                   open a service in the browser
   dashboard [PAGE] [--print]                      sign in to https://preview.localhost and open it
-  logs [ID [SERVICE]] [-f] [--tail N]
+  logs [ID [SERVICE]] [-f] [-n LINES]
   stop [ID] | start [ID]                          keep containers and data
   sleep [ID] | wake [ID]                          stop, and let a request on its addresses start it
   autosleep [--project P] [AFTER|off|default]     sleep previews idle for AFTER (4h); no value shows
-  down [ID] [--volumes] [--yes]                   remove containers and links; --volumes also data
-  gc [--yes]                                      previews whose folder or branch is gone
+  down [ID] [--volumes] [-y]                      remove containers and links; --volumes also data
+  gc [-y]                                         previews whose folder or branch is gone
   doctor [DIR] [--json]                           Docker, alm proxy, CA, manifest checks
   trust [DIR]                                     review and approve this checkout's manifest
   pair [--name N]                                 a one-time code for the browser extension
@@ -60,7 +62,12 @@ const usage = `usage: alm preview COMMAND (or alm pv COMMAND)
   route ls [PROJECT] [--json] | route rm RULE|ID…
 
 ID is PROJECT/SLUG, or just SLUG when it's unique. Left out, it's the preview
-of the current folder.`
+of the current folder.
+
+Every command that changes something takes -q (print only errors and
+questions) and -y (answer yes; it never trusts a manifest, except in
+alm pv trust -y). Short options combine (-qy); --name=VALUE works too.
+Other words: list or ps for ls, rm, remove or delete for down, log for logs.`
 
 func main() {
 	args := os.Args[1:]
@@ -98,22 +105,32 @@ func main() {
 // header value may hold a comma).
 var listFlags = map[string]bool{"profile": true, "compose": true, "share": true, "unshare": true}
 
-// flags is a small parser that lets flags go anywhere.
+// flags is a small parser that lets flags go anywhere. It reads options the
+// way alm does: --name VALUE and --name=VALUE, -abc for -a -b -c, -- to end
+// the options, and an error for an option the command doesn't have.
 type flags struct {
 	pos   []string
 	bools map[string]bool
 	strs  map[string][]string
 }
 
+// commonOpts go with every command that changes something: -q prints only
+// errors and questions, -y answers yes.
+const commonOpts = " q,quiet y,yes"
+
+// parse reads args. boolNames and strNames are space-separated; a name may
+// have other names before it, like "a,all": the last is the one to ask for.
 func parse(args []string, boolNames, strNames string) (*flags, error) {
 	f := &flags{bools: map[string]bool{}, strs: map[string][]string{}}
-	isBool := map[string]bool{}
-	isStr := map[string]bool{}
-	for _, n := range strings.Fields(boolNames) {
-		isBool[n] = true
-	}
-	for _, n := range strings.Fields(strNames) {
-		isStr[n] = true
+	isBool := map[string]string{}
+	isStr := map[string]string{}
+	for spec, m := range map[string]map[string]string{boolNames: isBool, strNames: isStr} {
+		for _, field := range strings.Fields(spec) {
+			names := strings.Split(field, ",")
+			for _, n := range names {
+				m[n] = names[len(names)-1]
+			}
+		}
 	}
 	for i := 0; i < len(args); i++ {
 		a := args[i]
@@ -126,28 +143,44 @@ func parse(args []string, boolNames, strNames string) (*flags, error) {
 			continue
 		}
 		name, val, hasVal := strings.Cut(strings.TrimLeft(a, "-"), "=")
-		switch {
-		case isBool[name]:
-			f.bools[name] = true
-		case isStr[name]:
-			if !hasVal {
-				if i+1 >= len(args) {
-					return nil, fmt.Errorf("%s needs a value", a)
+		names := []string{name}
+		if isBool[name] == "" && isStr[name] == "" && !strings.HasPrefix(a, "--") && len(name) > 1 {
+			names = strings.Split(name, "") // -ltr is -l -t -r
+		}
+		for j, n := range names {
+			last := j == len(names)-1
+			switch {
+			case isBool[n] != "":
+				if hasVal && last {
+					return nil, fmt.Errorf("%s takes no value", a)
 				}
-				i++
-				val = args[i]
-			}
-			if !listFlags[name] {
-				f.strs[name] = append(f.strs[name], val)
-				continue
-			}
-			for _, v := range strings.Split(val, ",") {
-				if v != "" {
-					f.strs[name] = append(f.strs[name], v)
+				f.bools[isBool[n]] = true
+			case isStr[n] != "" && last:
+				if !hasVal {
+					if i+1 >= len(args) {
+						return nil, fmt.Errorf("%s needs a value", a)
+					}
+					i++
+					val = args[i]
 				}
+				n = isStr[n]
+				if !listFlags[n] {
+					f.strs[n] = append(f.strs[n], val)
+					continue
+				}
+				for _, v := range strings.Split(val, ",") {
+					if v != "" {
+						f.strs[n] = append(f.strs[n], v)
+					}
+				}
+			case isStr[n] != "":
+				return nil, fmt.Errorf("-%s needs a value, so it goes last in %s", n, a)
+			default:
+				if len(names) > 1 {
+					return nil, fmt.Errorf("unknown option -%s in %s (see `alm pv help`)", n, a)
+				}
+				return nil, fmt.Errorf("unknown option %s (see `alm pv help`)", a)
 			}
-		default:
-			return nil, fmt.Errorf("unknown option %s (see `alm pv help`)", a)
 		}
 	}
 	return f, nil
@@ -204,10 +237,17 @@ func cli(args []string) error {
 		fmt.Println(usage)
 		return nil
 	}
-	cmd, rest := args[0], args[1:]
+	cmd, rest := verb(args[0]), args[1:]
 	for _, a := range rest {
-		if a == "-h" || a == "--help" {
-			fmt.Println(usage)
+		if a == "--" {
+			break
+		}
+		if a == "--help" || (a == "-h" && cmd != "ls") {
+			if cmd == "ls" {
+				fmt.Println(lsHelp)
+			} else {
+				fmt.Println(usage)
+			}
 			return nil
 		}
 	}
@@ -224,10 +264,11 @@ func cli(args []string) error {
 
 	switch cmd {
 	case "init":
-		f, err := parse(rest, "local force", "name compose")
+		f, err := parse(rest, "local force"+commonOpts, "name compose")
 		if err != nil {
 			return err
 		}
+		common(e, f)
 		if err := f.maxArgs(1); err != nil {
 			return err
 		}
@@ -243,10 +284,11 @@ func cli(args []string) error {
 		return nil
 
 	case "up":
-		f, err := parse(rest, "no-build stop-source live-copy", "name profile share unshare data-from")
+		f, err := parse(rest, "no-build stop-source live-copy"+commonOpts, "name profile share unshare data-from")
 		if err != nil {
 			return err
 		}
+		common(e, f)
 		if err := f.maxArgs(1); err != nil {
 			return err
 		}
@@ -270,20 +312,8 @@ func cli(args []string) error {
 		printUp(res)
 		return nil
 
-	case "ls", "list":
-		f, err := parse(rest, "json no-memory", "project")
-		if err != nil {
-			return err
-		}
-		rows, err := e.List(ctx, f.str("project"), !f.bools["no-memory"])
-		if err != nil {
-			return err
-		}
-		if f.bools["json"] {
-			return printJSON(rows)
-		}
-		printRows(rows)
-		return nil
+	case "ls":
+		return lsCmd(func(project string, memory bool) ([]preview.Row, error) { return e.List(ctx, project, memory) }, rest)
 
 	case "status":
 		f, err := parse(rest, "json", "")
@@ -301,10 +331,11 @@ func cli(args []string) error {
 		return nil
 
 	case "use":
-		f, err := parse(rest, "", "")
+		f, err := parse(rest, commonOpts, "")
 		if err != nil {
 			return err
 		}
+		common(e, f)
 		if len(f.pos) != 1 {
 			return errors.New("usage: alm pv use ID")
 		}
@@ -337,7 +368,7 @@ func cli(args []string) error {
 		return err
 
 	case "logs":
-		f, err := parse(rest, "f follow", "tail")
+		f, err := parse(rest, "f,follow", "n,tail")
 		if err != nil {
 			return err
 		}
@@ -347,13 +378,14 @@ func cli(args []string) error {
 				return fmt.Errorf("--tail %s isn't a number", t)
 			}
 		}
-		return e.Logs(ctx, f.arg(0), f.arg(1), f.bools["f"] || f.bools["follow"], tail, os.Stdout)
+		return e.Logs(ctx, f.arg(0), f.arg(1), f.bools["follow"], tail, os.Stdout)
 
 	case "stop", "start":
-		f, err := parse(rest, "", "")
+		f, err := parse(rest, commonOpts, "")
 		if err != nil {
 			return err
 		}
+		common(e, f)
 		var msg string
 		if cmd == "stop" {
 			msg, err = e.Stop(ctx, f.arg(0))
@@ -366,10 +398,11 @@ func cli(args []string) error {
 		return err
 
 	case "sleep", "wake":
-		f, err := parse(rest, "", "")
+		f, err := parse(rest, commonOpts, "")
 		if err != nil {
 			return err
 		}
+		common(e, f)
 		if err := f.maxArgs(1); err != nil {
 			return err
 		}
@@ -388,22 +421,24 @@ func cli(args []string) error {
 		return autosleepCmd(ctx, e, rest)
 
 	case "down", "rm":
-		f, err := parse(rest, "volumes yes y", "")
+		f, err := parse(rest, "volumes"+commonOpts, "")
 		if err != nil {
 			return err
 		}
-		res, err := e.Down(ctx, f.arg(0), preview.DownOptions{Volumes: f.bools["volumes"], Yes: f.bools["yes"] || f.bools["y"]})
+		common(e, f)
+		res, err := e.Down(ctx, f.arg(0), preview.DownOptions{Volumes: f.bools["volumes"], Yes: f.bools["yes"]})
 		if err == nil {
 			fmt.Println(res.Message)
 		}
 		return err
 
 	case "gc":
-		f, err := parse(rest, "yes y json", "")
+		f, err := parse(rest, "json"+commonOpts, "")
 		if err != nil {
 			return err
 		}
-		res, err := e.GC(ctx, preview.DownOptions{Volumes: true, Yes: f.bools["yes"] || f.bools["y"]})
+		common(e, f)
+		res, err := e.GC(ctx, preview.DownOptions{Volumes: true, Yes: f.bools["yes"]})
 		if err != nil {
 			return err
 		}
@@ -452,10 +487,11 @@ func cli(args []string) error {
 		return nil
 
 	case "wire":
-		id, svc, to, err := parseWire(rest)
+		id, svc, to, quiet, err := parseWire(rest)
 		if err != nil {
 			return err
 		}
+		common(e, &flags{bools: map[string]bool{"quiet": quiet}})
 		res, err := e.Wire(ctx, id, svc, to)
 		if err != nil {
 			return err
@@ -482,9 +518,13 @@ func cli(args []string) error {
 		return extensionCmd(e.Home, rest)
 
 	case "trust":
-		f, err := parse(rest, "", "")
+		f, err := parse(rest, commonOpts, "")
 		if err != nil {
 			return err
+		}
+		common(e, f)
+		if f.bools["yes"] { // approve after showing it; -y elsewhere never trusts
+			e.Confirm = func(string) bool { return true }
 		}
 		msg, err := e.Trust(orDot(f.arg(0)))
 		if err == nil {
@@ -495,6 +535,29 @@ func cli(args []string) error {
 	return fmt.Errorf("unknown command %q (see `alm pv help`)", cmd)
 }
 
+// verbs are other words for a subcommand, the same as in alm.
+var verbs = map[string]string{"list": "ls", "ps": "ls", "remove": "rm", "delete": "rm", "del": "rm", "log": "logs"}
+
+func verb(w string) string {
+	if v, ok := verbs[w]; ok {
+		return v
+	}
+	return w
+}
+
+// common applies -q (only errors and questions) and -y of commonOpts.
+func common(e *preview.Env, f *flags) {
+	if !f.bools["quiet"] {
+		return
+	}
+	if null, err := os.OpenFile(os.DevNull, os.O_WRONLY, 0); err == nil {
+		os.Stdout = null
+	}
+	if e != nil {
+		e.Ask, e.Out = os.Stderr, io.Discard
+	}
+}
+
 func orDot(s string) string {
 	if s == "" {
 		return "."
@@ -503,10 +566,11 @@ func orDot(s string) string {
 }
 
 func autosleepCmd(ctx context.Context, e *preview.Env, rest []string) error {
-	f, err := parse(rest, "json", "project")
+	f, err := parse(rest, "json"+commonOpts, "project")
 	if err != nil {
 		return err
 	}
+	common(e, f)
 	if err := f.maxArgs(1); err != nil {
 		return err
 	}
@@ -606,33 +670,6 @@ func printUp(res *preview.UpResult) {
 	}
 }
 
-func printRows(rows []preview.Row) {
-	if len(rows) == 0 {
-		fmt.Println("no previews yet: `alm pv up` in a checkout with a manifest")
-		return
-	}
-	w := tabwriter.NewWriter(os.Stdout, 0, 0, 2, ' ', 0)
-	fmt.Fprintln(w, "ID\tSTATE\tBRANCH\tCOMMIT\tMEMORY\tURL\tFOLDER")
-	for _, r := range rows {
-		id := r.ID
-		if r.Current {
-			id += " *"
-		}
-		url := ""
-		for _, u := range r.URLs {
-			if url == "" || len(u) < len(url) {
-				url = u // the public URL is the shortest
-			}
-		}
-		dir := r.Dir
-		if r.Missing {
-			dir += " (gone)"
-		}
-		fmt.Fprintf(w, "%s\t%s\t%s\t%s\t%s\t%s\t%s\n", id, r.State, dash(r.Branch), dash(r.Commit), dash(r.Memory), url, dir)
-	}
-	w.Flush()
-}
-
 func printStatus(s *preview.Status) {
 	fmt.Printf("%s  %s\n  folder   %s\n  branch   %s @ %s\n  compose  %s\n", s.ID, s.State, s.Dir, dash(s.Branch), dash(s.Commit), s.Compose)
 	if s.Current {
@@ -687,17 +724,21 @@ func dash(s string) string {
 
 // parseWire reads ID SERVICE then --UPSTREAM TARGET, --UPSTREAM=TARGET or
 // UPSTREAM=TARGET.
-func parseWire(args []string) (id, svc string, to map[string]string, err error) {
+func parseWire(args []string) (id, svc string, to map[string]string, quiet bool, err error) {
 	to = map[string]string{}
 	var pos []string
 	for i := 0; i < len(args); i++ {
 		a := args[i]
 		switch {
+		case a == "-q" || a == "--quiet":
+			quiet = true
+		case a == "-y" || a == "--yes" || a == "-qy" || a == "-yq":
+			quiet = quiet || strings.Contains(a, "q")
 		case strings.HasPrefix(a, "--"):
 			name, val, ok := strings.Cut(strings.TrimPrefix(a, "--"), "=")
 			if !ok {
 				if i+1 >= len(args) {
-					return "", "", nil, fmt.Errorf("%s needs a target (PROJECT/SLUG, or - for its own)", a)
+					return "", "", nil, false, fmt.Errorf("%s needs a target (PROJECT/SLUG, or - for its own)", a)
 				}
 				i++
 				val = args[i]
@@ -711,9 +752,9 @@ func parseWire(args []string) (id, svc string, to map[string]string, err error) 
 		}
 	}
 	if len(pos) != 2 {
-		return "", "", nil, errors.New("usage: alm pv wire ID SERVICE --UPSTREAM PROJECT/SLUG[.SERVICE]  (e.g. wire shop/checkout web --api shop/payments)")
+		return "", "", nil, false, errors.New("usage: alm pv wire ID SERVICE --UPSTREAM PROJECT/SLUG[.SERVICE]  (e.g. wire shop/checkout web --api shop/payments)")
 	}
-	return pos[0], pos[1], to, nil
+	return pos[0], pos[1], to, quiet, nil
 }
 
 func routeCmd(ctx context.Context, e *preview.Env, rest []string) error {
@@ -733,10 +774,11 @@ func routeCmd(ctx context.Context, e *preview.Env, rest []string) error {
 		return nil
 	}
 	if len(rest) > 0 && (rest[0] == "rm" || rest[0] == "remove") {
-		f, err := parse(rest[1:], "", "project")
+		f, err := parse(rest[1:], commonOpts, "project")
 		if err != nil {
 			return err
 		}
+		common(e, f)
 		if len(f.pos) == 0 {
 			return errors.New("usage: alm pv route rm RULE|ID… (rule IDs from `alm pv route ls`; a preview ID removes every rule on or to it)")
 		}
@@ -746,10 +788,11 @@ func routeCmd(ctx context.Context, e *preview.Env, rest []string) error {
 		}
 		return err
 	}
-	f, err := parse(rest, "current", "to path header cookie service")
+	f, err := parse(rest, "current"+commonOpts, "to path header cookie service")
 	if err != nil {
 		return err
 	}
+	common(e, f)
 	if err := f.maxArgs(1); err != nil {
 		return err
 	}

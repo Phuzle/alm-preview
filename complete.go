@@ -33,22 +33,34 @@ var subcommands = [][2]string{
 	{"extension", "Install the browser extension: status, profiles, install, update"},
 }
 
+// changing are the options of every command that changes something.
+var changing = []string{"--quiet", "--yes"}
+
 var commandFlags = map[string][]string{
-	"init":      {"--local", "--name", "--compose", "--force"},
-	"up":        {"--name", "--no-build", "--profile", "--share", "--unshare", "--data-from", "--stop-source", "--live-copy"},
-	"autosleep": {"--project", "--json"},
-	"route":     {"--to", "--path", "--header", "--cookie", "--service", "--current", "--json"},
+	"init":      append([]string{"--local", "--name", "--compose", "--force"}, changing...),
+	"up":        append([]string{"--name", "--no-build", "--profile", "--share", "--unshare", "--data-from", "--stop-source", "--live-copy"}, changing...),
+	"autosleep": append([]string{"--project", "--json"}, changing...),
+	"route":     append([]string{"--to", "--path", "--header", "--cookie", "--service", "--current", "--json"}, changing...),
 	"share":     {"--project", "--json"},
-	"ls":        {"--project", "--json", "--no-memory"},
+	"ls": {"--all", "--inactive", "--filter", "--format", "--json", "--quiet", "--no-trunc", "--long", "--time", "--reverse", "--human",
+		"--project", "--no-memory"},
 	"status":    {"--json"},
 	"open":      {"--print"},
-	"logs":      {"-f", "--tail"},
-	"down":      {"--volumes", "--yes"},
-	"gc":        {"--yes", "--json"},
+	"logs":      {"--follow", "--tail"},
+	"use":       changing,
+	"stop":      changing,
+	"start":     changing,
+	"sleep":     changing,
+	"wake":      changing,
+	"trust":     changing,
+	"wire":      changing,
+	"down":      append([]string{"--volumes"}, changing...),
+	"rm":        append([]string{"--volumes"}, changing...),
+	"gc":        append([]string{"--json"}, changing...),
 	"doctor":    {"--json"},
-	"pair":      {"--name", "--json", "--all"},
+	"pair":      append([]string{"--name", "--json", "--all"}, changing...),
 	"dashboard": {"--print"},
-	"extension": {"--browser", "--profile", "--unpacked", "--print", "--json"},
+	"extension": append([]string{"--browser", "--profile", "--unpacked", "--print", "--json"}, changing...),
 }
 
 // complete answers `__complete COMMAND CURRENT PRIOR…`. It must be quick:
@@ -66,7 +78,7 @@ func complete(args []string) {
 		}
 		return
 	}
-	sub := prior[0]
+	sub := verb(prior[0])
 	if strings.HasPrefix(cur, "-") {
 		for _, f := range commandFlags[sub] {
 			fmt.Println(f)
@@ -123,8 +135,16 @@ func complete(args []string) {
 			services(pos[0])
 		}
 	case "ls":
-		if len(prior) > 1 && prior[len(prior)-1] == "--project" {
+		switch prior[len(prior)-1] {
+		case "--project":
 			projects()
+		case "-f", "--filter":
+			for _, k := range []string{"id=", "project=", "state=", "branch=", "commit=", "url=", "folder="} {
+				fmt.Println(k)
+			}
+		case "--format":
+			fmt.Println("table\tAligned columns (the default)")
+			fmt.Println("json\tOne JSON object a line")
 		}
 	}
 }

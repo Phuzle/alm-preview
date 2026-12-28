@@ -54,12 +54,21 @@ func extensionCmd(home string, rest []string) error {
 		fmt.Printf("%s profiles:\n%s\n", b.Name, extension.ListProfiles(ps))
 		return nil
 	case "install":
-		f, err := parse(rest, "unpacked print", "browser profile")
+		f, err := parse(rest, "unpacked print"+commonOpts, "browser profile")
 		if err != nil {
 			return err
 		}
+		common(nil, f)
 		return extensionInstall(home, f.str("browser"), f.str("profile"), f.bools["unpacked"], f.bools["print"])
 	case "update":
+		f, err := parse(rest, commonOpts, "")
+		if err != nil {
+			return err
+		}
+		if err := f.maxArgs(0); err != nil {
+			return err
+		}
+		common(nil, f)
 		return extensionRefresh(home, false)
 	default:
 		return fmt.Errorf("unknown: extension %s (status, profiles, install, update)", sub)

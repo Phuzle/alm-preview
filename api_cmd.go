@@ -68,10 +68,11 @@ func pairCmd(e *preview.Env, rest []string) error {
 		return w.Flush()
 	}
 	if len(rest) > 0 && (rest[0] == "rm" || rest[0] == "remove") {
-		f, err := parse(rest[1:], "all", "")
+		f, err := parse(rest[1:], "all"+commonOpts, "")
 		if err != nil {
 			return err
 		}
+		common(e, f)
 		if len(f.pos) == 0 && !f.bools["all"] {
 			return errors.New("usage: alm pv pair rm ID… | --all (IDs from `alm pv pair ls`)")
 		}

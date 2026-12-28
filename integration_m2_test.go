@@ -92,14 +92,14 @@ func repoFrom(t *testing.T, h *harness, fixture, dir, from, to string) {
 func cleanupAll(t *testing.T, h *harness, tmp, almBin string, projects ...string) {
 	t.Cleanup(func() {
 		var rows []preview.Row
-		out, _ := h.run(tmp, "", "ls", "--json", "--no-memory")
+		out, _ := h.run(tmp, "", "ls", "-a", "--json", "--no-memory")
 		json.Unmarshal([]byte(out), &rows)
 		for pass := 0; pass < 2; pass++ { // a provider's down waits for its consumers'
 			for _, r := range rows {
 				h.run(tmp, "", "down", r.ID, "--volumes", "--yes")
 			}
 		}
-		groups, _ := exec.Command(almBin, "proxy", "ls", "--json").Output()
+		groups, _ := proxyLs(almBin, "--json").Output()
 		var rs []struct {
 			Group string `json:"group"`
 			Rules []struct {
@@ -240,7 +240,7 @@ type groupEntry struct {
 
 func almGroup(t *testing.T, almBin, group string) []groupEntry {
 	t.Helper()
-	out, err := exec.Command(almBin, "proxy", "ls", "--group", group, "--json").Output()
+	out, err := proxyLs(almBin, "--group", group, "--json").Output()
 	if err != nil {
 		t.Fatalf("alm proxy ls --group %s: %v", group, err)
 	}
@@ -381,7 +381,7 @@ func TestIntegrationRoute(t *testing.T) {
 		t.Fatalf("rules left: %+v", rows)
 	}
 	h.must(tmp, "down", mainID, "--volumes", "--yes")
-	links, _ := exec.Command(almBin, "proxy", "ls", "--json").Output()
+	links, _ := proxyLs(almBin, "--json").Output()
 	if strings.Contains(string(links), project) {
 		t.Fatalf("links left in alm:\n%s", links)
 	}
@@ -472,7 +472,7 @@ func TestIntegrationSharedKeycloak(t *testing.T) {
 	h.must(tmp, "down", app+"/main", "--volumes", "--yes")
 	h.must(tmp, "down", ssoID, "--volumes", "--yes")
 	left, _ := exec.Command("docker", "ps", "-a", "--format", "{{.Names}}").Output()
-	links, _ := exec.Command(almBin, "proxy", "ls", "--json").Output()
+	links, _ := proxyLs(almBin, "--json").Output()
 	nets, _ := exec.Command("docker", "network", "ls", "--format", "{{.Name}}").Output()
 	if strings.Contains(string(left), sso) || strings.Contains(string(left), app) || strings.Contains(string(links), sso) ||
 		strings.Contains(string(links), app) || strings.Contains(string(nets), "alm-pv-shared") {

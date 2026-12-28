@@ -12,6 +12,7 @@ import (
 	"crypto/tls"
 	"encoding/hex"
 	"encoding/json"
+	"fmt"
 	"io"
 	"net"
 	"net/http"
@@ -218,7 +219,7 @@ func TestIntegration(t *testing.T) {
 	}
 
 	var rows []preview.Row
-	if err := json.Unmarshal([]byte(h.must(repo, "ls", "--json", "--project", project)), &rows); err != nil {
+	if err := json.Unmarshal([]byte(h.must(repo, "ls", "-a", "--json", "--project", project)), &rows); err != nil {
 		t.Fatal(err)
 	}
 	if len(rows) != 2 || rows[0].State != "running" || rows[1].State != "running" {
@@ -253,7 +254,7 @@ func TestIntegration(t *testing.T) {
 
 	// down without --volumes keeps the data and the record of it.
 	h.must(tmp, "down", featID)
-	json.Unmarshal([]byte(h.must(repo, "ls", "--json", "--project", project)), &rows)
+	json.Unmarshal([]byte(h.must(repo, "ls", "-a", "--json", "--project", project)), &rows)
 	if len(rows) != 2 || rows[0].State != "down (data kept)" {
 		t.Fatalf("after down: %+v", rows)
 	}
@@ -282,11 +283,11 @@ func TestIntegration(t *testing.T) {
 
 	// The last one, with its data, from the CLI.
 	h.must(tmp, "down", mainID, "--volumes", "--yes")
-	json.Unmarshal([]byte(h.must(repo, "ls", "--json", "--project", project)), &rows)
+	json.Unmarshal([]byte(h.must(repo, "ls", "-a", "--json", "--project", project)), &rows)
 	if len(rows) != 0 {
 		t.Fatalf("previews left: %+v", rows)
 	}
-	links, _ := exec.Command(almBin, "proxy", "ls", "--json").Output()
+	links, _ := proxyLs(almBin, "--json").Output()
 	if strings.Contains(string(links), project) {
 		t.Fatalf("links left in alm:\n%s", links)
 	}
@@ -295,4 +296,17 @@ func TestIntegration(t *testing.T) {
 	if strings.TrimSpace(string(left)+string(vols)) != "" {
 		t.Fatalf("left in Docker: %s %s", left, vols)
 	}
+}
+
+// proxyLs runs `alm proxy ls ARGS…` for every link, up or not: alm 0.15.0's
+// plain ls shows only links that answer, and older alm has no -a.
+func proxyLs(almBin string, args ...string) *exec.Cmd {
+	out, _ := exec.Command(almBin, "--version").Output()
+	var major, minor int
+	fmt.Sscanf(strings.TrimPrefix(strings.TrimSpace(string(out)), "alm "), "%d.%d", &major, &minor)
+	all := []string{"proxy", "ls"}
+	if major > 0 || minor >= 15 {
+		all = append(all, "-a")
+	}
+	return exec.Command(almBin, append(all, args...)...)
 }

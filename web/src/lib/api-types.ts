@@ -121,6 +121,7 @@ export interface Row {
   urls: Record<string, string> | null
   memory?: string
   folder_missing?: boolean
+  updated?: string
 }
 
 export interface Rule {

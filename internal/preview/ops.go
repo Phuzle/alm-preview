@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"strings"
 	"time"
 
 	"github.com/phuzle/alm-preview/internal/alm"
@@ -26,6 +27,19 @@ type Row struct {
 	URLs    map[string]string `json:"urls"`
 	Memory  string            `json:"memory,omitempty"`
 	Missing bool              `json:"folder_missing,omitempty"`
+	Updated time.Time         `json:"updated,omitzero"` // last up, stop, sleep or wake
+}
+
+// Active tells whether a plain ls shows the row: everything but stopped,
+// taken down, or without containers. Sleeping, starting and failing
+// previews count, since a request or a look is due.
+func (r Row) Active() bool {
+	for _, w := range []string{"stopped", "down", "no containers"} {
+		if strings.HasPrefix(r.State, w) {
+			return false
+		}
+	}
+	return true
 }
 
 // List is `pv ls`.
@@ -54,7 +68,7 @@ func (e *Env) List(ctx context.Context, project string, memory bool) ([]Row, err
 		mem = dock.Memory(ctx, running)
 	}
 	for _, p := range st.Sorted(project) {
-		r := Row{ID: p.ID, Project: p.Project, Dir: p.Dir, Branch: p.Branch, Commit: p.Commit, URLs: map[string]string{}}
+		r := Row{ID: p.ID, Project: p.Project, Dir: p.Dir, Branch: p.Branch, Commit: p.Commit, URLs: map[string]string{}, Updated: p.Updated}
 		if _, err := os.Stat(p.Dir); err != nil {
 			r.Missing = true
 		} else {

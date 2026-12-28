@@ -307,19 +307,20 @@ no longer has (a rule removed by hand); `up` or `use` puts it back.
 init [DIR] [--local] [--name N] [--compose F] [--force]
 up [DIR] [--name S] [--no-build] [--profile P] [--share SERVICE=ID[.SERVICE]] [--unshare SERVICE]
    [--data-from ID [--stop-source | --live-copy]]
-ls [--project P] [--json] [--no-memory]
+ls [-a|-d] [-f KEY=VALUE] [--format F] [--json] [-q] [-l] [-t] [-r] [-h] [--no-trunc]
+   [--project P] [--no-memory]
 status [ID] [--json]
 use ID
 open [ID [SERVICE]] [--print]                 # open /p/shop/checkout/logs: a page of the dashboard
 dashboard [PAGE] [--print]                    # alias ui
-logs [ID [SERVICE]] [-f] [--tail N]
+logs [ID [SERVICE]] [-f] [-n LINES]
 stop [ID] | start [ID]
 sleep [ID] | wake [ID]
 autosleep [--project P] [AFTER|off|default] [--json]
-down [ID] [--volumes] [--yes]
-gc [--yes]
+down [ID] [--volumes] [-y]                   # also rm, remove, delete
+gc [-y]
 doctor [DIR] [--json]
-trust [DIR]
+trust [DIR] [-y]
 share ls [--project P] [--json]
 wire ID SERVICE --UPSTREAM ID[.SERVICE]
 route ID --to ID[.SERVICE] [--path P] [--header 'N: V'] [--cookie N=V] [--service S | --current]
@@ -332,6 +333,56 @@ serve-api [--no-link] [--addr HOST:PORT]     # run by alm as the plugin's servic
 An ID left out means the preview of the current folder. `down` keeps volumes
 and images (and a record of them) unless `--volumes`; `down --volumes` and
 `gc` list exactly what goes, with sizes, and ask.
+
+Options work as in alm's own commands:
+
+- `--name VALUE` and `--name=VALUE` are the same, short options combine
+  (`-ltr`, `-qy`), `--` ends the options, and an option a command doesn't
+  have is an error.
+- Every command that changes something takes `-q`, `--quiet` (print only
+  errors, and what a question needs) and `-y`, `--yes` (answer yes). `-y`
+  never trusts a new or changed manifest: that takes `alm pv trust`, where
+  `-y` approves it after showing it.
+- `logs` takes `-f` (follow) and `-n LINES`.
+- `list` and `ps` are other words for `ls`, `log` for `logs`, and `rm`,
+  `remove` and `delete` for `down`.
+
+### Listing
+
+`alm pv ls` shows only active previews and says how many it left out; `-a`
+shows them all. Active means running, starting, sleeping, failing or
+unhealthy: a request or a look is due. Stopped previews, ones taken down with
+their data kept, and ones without containers are the rest (`-d` lists only
+those).
+
+| Flag | Does |
+| --- | --- |
+| `-a`, `--all` | every preview |
+| `-d`, `--inactive` | only stopped, down and no containers |
+| `-f`, `--filter key=value` | `id`, `project`, `state`, `branch`, `commit`, `url` or `folder`; a word alone matches the ID |
+| `--project P` | only this project |
+| `--format` | `table`, `json` (one object a line), or a Go template |
+| `--json` | one JSON array, with every detail |
+| `-q`, `-1` | IDs only |
+| `-l`, `--long` | also the project and the last change |
+| `-t` / `-r` | newest first (last up, stop, sleep or wake) / reverse the order |
+| `-h` | times as `3d ago` |
+| `--no-trunc` | don't shorten long branches and folders |
+| `--no-memory` | skip docker's memory figures (faster) |
+
+Filters match substrings, or globs with `*`, `?` or `[`, ignoring case. Repeat
+a key for any of its values; different keys must all match. A `state` filter
+looks at every preview, as if with `-a`. `alm pv ls --help` lists the fields.
+
+```sh
+alm pv ls -f project=shop -f 'branch=feat*'
+alm pv ls -d -q | xargs -n1 alm pv down -y        # remove every stopped one, keeping data
+alm pv ls --format 'table {{.ID}}\t{{.URL}}'
+alm pv ls -a --json | jq -r '.[].id'               # scripts: -a for every preview
+```
+
+The dashboard, the extension and the MCP `ls` tool list every preview, as
+before.
 
 ## What it touches
 
