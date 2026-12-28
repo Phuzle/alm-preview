@@ -16,13 +16,14 @@ func TestExitCode(t *testing.T) {
 }
 
 func TestParsePorts(t *testing.T) {
-	got := parsePorts("0.0.0.0:32768->80/tcp, [::]:32768->80/tcp, 127.0.0.1:41022->8080/tcp, 5432/tcp, 0.0.0.0:9000-9001->7000-7001/tcp, 0.0.0.0:5353->53/udp, [fe80::1]:6000->6000/tcp, [::]:7777->7777/tcp")
+	got := parsePorts("0.0.0.0:32768->80/tcp, [::]:32768->80/tcp, 127.0.0.1:41022->8080/tcp, 5432/tcp, 0.0.0.0:9000-9001->7000-7001/tcp, 0.0.0.0:5353->53/udp, [fe80::1]:6000->6000/tcp, [::]:7777->7777/tcp, 127.0.0.2:5000->5000/tcp")
 	want := map[int]string{
 		80:   "127.0.0.1:32768",
 		8080: "127.0.0.1:41022",
 		7000: "127.0.0.1:9000",
 		7001: "127.0.0.1:9001",
 		7777: "127.0.0.1:7777", // every address, IPv6 included, is fine
+		5000: "127.0.0.2:5000", // bound to one address: dial that one
 	}
 	if len(got) != len(want) {
 		t.Fatalf("parsePorts = %v, want %v", got, want)

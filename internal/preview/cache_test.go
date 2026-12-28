@@ -109,6 +109,34 @@ func TestCacheServesOldDataWhileItRefreshes(t *testing.T) {
 	}
 }
 
+func TestCacheWaitsWhenOlderThanMaxAge(t *testing.T) {
+	f := &fakePS{}
+	c := testCache(f)
+	c.TTL = time.Millisecond
+	c.MaxAge = 20 * time.Millisecond
+	if got := number(t, c, false); got != "1" {
+		t.Fatal(got)
+	}
+	time.Sleep(30 * time.Millisecond) // idle: nobody polled
+	f.release = make(chan struct{})
+	got := make(chan string, 1)
+	go func() { got <- number(t, c, false) }()
+	select {
+	case v := <-got:
+		t.Fatalf("a read of data older than MaxAge answered %q without waiting", v)
+	case <-time.After(30 * time.Millisecond):
+	}
+	close(f.release)
+	select {
+	case v := <-got:
+		if v != "2" {
+			t.Fatalf("after the load: got %q, want the new answer", v)
+		}
+	case <-time.After(time.Second):
+		t.Fatal("the read never got the new load")
+	}
+}
+
 func TestCacheFreshWaitsForANewLoad(t *testing.T) {
 	f := &fakePS{}
 	c := testCache(f)
@@ -213,7 +241,10 @@ func TestCachedHostPort(t *testing.T) {
 func TestCacheWarmLoadsAtOnce(t *testing.T) {
 	c := testCache(&fakePS{})
 	slow := func(d time.Duration) { time.Sleep(d) }
-	c.ps = func(context.Context) (map[string][]dock.Container, error) { slow(150 * time.Millisecond); return nil, nil }
+	c.ps = func(context.Context) (map[string][]dock.Container, error) {
+		slow(150 * time.Millisecond)
+		return nil, nil
+	}
 	c.routes = func(context.Context) (map[string]alm.Route, error) { slow(150 * time.Millisecond); return nil, nil }
 	c.group = func(context.Context, string) ([]alm.Route, error) { slow(150 * time.Millisecond); return nil, nil }
 	start := time.Now()

@@ -138,7 +138,7 @@ func parsePorts(s string) map[int]string {
 			continue
 		}
 		host, hports, err := net.SplitHostPort(hostSide)
-		if err != nil || strings.Contains(host, ":") && host != "::" {
+		if err != nil || !usableHost(host) {
 			continue
 		}
 		cfrom, cto, ok1 := portRange(cports)
@@ -148,7 +148,7 @@ func parsePorts(s string) map[int]string {
 		}
 		for i := 0; i <= cto-cfrom; i++ {
 			if _, seen := out[cfrom+i]; !seen {
-				out[cfrom+i] = "127.0.0.1:" + strconv.Itoa(hfrom+i)
+				out[cfrom+i] = reachAt(host, hfrom+i)
 			}
 		}
 	}
@@ -204,7 +204,7 @@ func ByService(cs []Container) map[string]Container {
 	return m
 }
 
-// HostPort is the 127.0.0.1 address a container publishes cport on, or "".
+// HostPort is the local address a container publishes cport on, or "".
 func HostPort(ctx context.Context, container string, cport int) string {
 	s, err := run(ctx, "port", container, fmt.Sprint(cport))
 	if err != nil {
@@ -212,12 +212,29 @@ func HostPort(ctx context.Context, container string, cport int) string {
 	}
 	for _, line := range strings.Split(strings.TrimSpace(s), "\n") {
 		host, port, err := net.SplitHostPort(strings.TrimSpace(line))
-		if err != nil || strings.Contains(host, ":") && host != "::" {
+		n, perr := strconv.Atoi(port)
+		if err != nil || perr != nil || !usableHost(host) {
 			continue
 		}
-		return "127.0.0.1:" + port
+		return reachAt(host, n)
 	}
 	return ""
+}
+
+// usableHost: an IPv4 host, or "::" (every address). Other IPv6 hosts are
+// skipped: the proxy dials IPv4.
+func usableHost(host string) bool {
+	return !strings.Contains(host, ":") || host == "::"
+}
+
+// reachAt is the address to dial a port published on host: 127.0.0.1 for
+// every address (0.0.0.0, ::, empty), else the host it is bound to (a port
+// bound to 127.0.0.2 isn't reachable on 127.0.0.1).
+func reachAt(host string, port int) string {
+	if host == "" || host == "0.0.0.0" || host == "::" {
+		host = "127.0.0.1"
+	}
+	return host + ":" + strconv.Itoa(port)
 }
 
 // Volumes lists the volumes labelled with a compose project.

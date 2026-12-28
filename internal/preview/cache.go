@@ -23,11 +23,13 @@ import (
 //
 // A read gets what the cache has when it is younger than TTL. When it is
 // older, the read still gets it at once and a refresh starts in the
-// background; only a read with nothing cached waits. Loads are
+// background. A read waits only when nothing is cached or what is cached
+// is older than MaxAge (after an idle spell with no dashboard polling). Loads are
 // single-flight: readers that arrive while one runs share it. Invalidate
 // (after an action) drops everything, so the next read waits for the truth.
 type Cache struct {
 	TTL         time.Duration // 0 means 2 s
+	MaxAge      time.Duration // older than this, a read waits for a load; 0 means 30 s
 	MemoryEvery time.Duration // 0 means 30 s
 	// LoadTimeout bounds one load. Loads don't follow the request that
 	// started them: others may be waiting. 0 means 30 s.
@@ -69,6 +71,13 @@ func (c *Cache) ttl() time.Duration {
 	return 2 * time.Second
 }
 
+func (c *Cache) maxAge() time.Duration {
+	if c.MaxAge > 0 {
+		return c.MaxAge
+	}
+	return 30 * time.Second
+}
+
 func (c *Cache) loadTimeout() time.Duration {
 	if c.LoadTimeout > 0 {
 		return c.LoadTimeout
@@ -77,7 +86,8 @@ func (c *Cache) loadTimeout() time.Duration {
 }
 
 // get returns key's value. fresh: wait for a load newer than this read
-// (the hub's poll) rather than take what is cached.
+// (the hub's poll) rather than take what is cached. What is older than
+// MaxAge is never served: the read waits as if nothing were cached.
 func (c *Cache) get(ctx context.Context, key string, fresh bool, load func(context.Context) (any, error)) (any, error) {
 	for {
 		c.mu.Lock()
@@ -90,7 +100,7 @@ func (c *Cache) get(ctx context.Context, key string, fresh bool, load func(conte
 			c.entries[key] = e
 		}
 		has := !e.at.IsZero() && e.err == nil
-		if has && !fresh {
+		if has && !fresh && time.Since(e.at) < c.maxAge() {
 			if time.Since(e.at) >= c.ttl() {
 				c.startLocked(e, load) // old: answer now, refresh behind
 			}
