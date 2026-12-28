@@ -231,3 +231,16 @@ func TestSharedServicesUnknownAndBreaks(t *testing.T) {
 		t.Errorf("%+v", rows[0])
 	}
 }
+
+func TestGCKeepsPlainFolders(t *testing.T) {
+	dir := t.TempDir() // not a git checkout
+	if why := GCReason(&state.Preview{Dir: dir}); why != "" {
+		t.Fatalf("a plain folder's preview is stale: %s", why)
+	}
+	if why := GCReason(&state.Preview{Dir: dir, Commit: "abc1234"}); why == "" {
+		t.Fatal("a checkout that stopped being one isn't stale")
+	}
+	if why := GCReason(&state.Preview{Dir: filepath.Join(dir, "gone")}); why == "" {
+		t.Fatal("a gone folder isn't stale")
+	}
+}

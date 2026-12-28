@@ -365,7 +365,8 @@ func GCReason(p *state.Preview) string {
 	if _, err := os.Stat(p.Dir); err != nil {
 		return "folder is gone"
 	}
-	if gitx.Toplevel(p.Dir) == "" {
+	// A preview of a plain folder (no commit at its up) stays.
+	if p.Commit != "" && gitx.Toplevel(p.Dir) == "" {
 		return "folder is no longer a git checkout"
 	}
 	if p.Branch != "" && !gitx.BranchExists(p.Dir, p.Branch) {
