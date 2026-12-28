@@ -15,13 +15,14 @@ const PreviewsPage = lazy(() => import("@/pages/previews"))
 const PreviewPage = lazy(() => import("@/pages/preview"))
 const RemovePage = lazy(() => import("@/pages/remove"))
 const SharedPage = lazy(() => import("@/pages/shared"))
+const SharedServicePage = lazy(() => import("@/pages/shared-service"))
 const ActivityPage = lazy(() => import("@/pages/activity"))
 const SettingsPage = lazy(() => import("@/pages/settings"))
 // The shared parts with sample data, for whoever builds a page (dev only).
 const PartsPage = import.meta.env.DEV ? lazy(() => import("@/pages/parts")) : null
 const NotFoundPage = lazy(() => import("@/pages/placeholders").then((m) => ({ default: m.NotFoundPage })))
 
-const titles: Record<string, string> = { previews: "Previews", shared: "Shared services", activity: "Activity", settings: "Settings", notfound: "Not found" }
+const titles: Record<string, string> = { previews: "Previews", shared: "Shared", activity: "Activity", settings: "Settings", notfound: "Not found" }
 
 function Page() {
   const { pathname } = useRouter()
@@ -33,9 +34,11 @@ function Page() {
         ? `${route.project}/${route.slug}${route.tab === "services" ? "" : ` · ${route.tab}`}`
         : route.page === "remove"
           ? `Remove ${route.project}/${route.slug}`
-          : parts
-            ? "Parts"
-            : titles[route.page]) + " · alm-preview"
+          : route.page === "sharedService"
+            ? `${route.service} · ${route.provider}`
+            : parts
+              ? "Parts"
+              : titles[route.page]) + " · alm-preview"
   }, [route, parts])
   if (parts) return <PartsPage />
   switch (route.page) {
@@ -47,6 +50,8 @@ function Page() {
       return <RemovePage project={route.project} slug={route.slug} />
     case "shared":
       return <SharedPage />
+    case "sharedService":
+      return <SharedServicePage provider={route.provider} service={route.service} />
     case "activity":
       return <ActivityPage />
     case "settings":
