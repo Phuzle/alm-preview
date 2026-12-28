@@ -26,6 +26,9 @@ func hostsFree(st *state.State, id string, hosts map[string]string) error {
 				continue
 			}
 			for _, osvc := range other.ServiceNames() {
+				if _, shared := other.Shares[osvc]; shared {
+					continue // its provider's address, not its own
+				}
 				if other.Services[osvc].Host == h {
 					errs = append(errs, fmt.Sprintf("%s: https://%s is %s's (its service %s); `alm pv down %s` first, or give this preview another --name", svc, h, other.ID, osvc, other.ID))
 				}

@@ -121,6 +121,8 @@ hooks:
 	if out, err := h.run(sharer, "", "up", "--share", "api="+mainID); err != nil {
 		t.Fatalf("a consumer of %s was refused: %v\n%s", fixed, err, out)
 	}
+	// The provider can come up again while a consumer uses it.
+	h.must(repo, "up")
 	h.must(tmp, "down", project+"/sharer", "--yes")
 
 	// Changing the override needs approval again.
