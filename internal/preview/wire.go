@@ -412,7 +412,7 @@ func (e *Env) RouteList(ctx context.Context, project string) ([]RuleRow, error) 
 		}
 		have := map[string]bool{}
 		if pr.Group != "" {
-			if rs, err := alm.Group(ctx, pr.Group); err == nil {
+			if rs, err := e.almGroup(ctx, pr.Group); err == nil {
 				for _, en := range alm.Entries(pr.Group, rs) {
 					have[en.Key()+" → "+en.Target] = true
 				}

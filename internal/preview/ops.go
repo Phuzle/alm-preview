@@ -10,7 +10,6 @@ import (
 
 	"github.com/phuzle/alm-preview/internal/alm"
 	"github.com/phuzle/alm-preview/internal/dock"
-	"github.com/phuzle/alm-preview/internal/gitx"
 	"github.com/phuzle/alm-preview/internal/naming"
 	"github.com/phuzle/alm-preview/internal/state"
 )
@@ -49,11 +48,12 @@ func (e *Env) List(ctx context.Context, project string, memory bool) ([]Row, err
 	if err != nil {
 		return nil, err
 	}
+	e.warm(st, st.Sorted(project)...)
 	rows := []Row{}
 	var running []string
 	containersOf := map[string][]dock.Container{}
 	for _, p := range st.Sorted(project) {
-		cs, err := dock.Containers(ctx, p.ComposeProject)
+		cs, err := e.containersOf(ctx, p.ComposeProject)
 		if err != nil {
 			return nil, err
 		}
@@ -66,14 +66,14 @@ func (e *Env) List(ctx context.Context, project string, memory bool) ([]Row, err
 	}
 	var mem map[string]string
 	if memory {
-		mem = dock.Memory(ctx, running)
+		mem = e.memoryOf(ctx, running)
 	}
 	for _, p := range st.Sorted(project) {
 		r := Row{ID: p.ID, Project: p.Project, Dir: p.Dir, Branch: p.Branch, Commit: p.Commit, URLs: map[string]string{}, Updated: p.Updated}
 		if _, err := os.Stat(p.Dir); err != nil {
 			r.Missing = true
 		} else {
-			r.Branch, r.Commit = gitx.Branch(p.Dir), gitx.Commit(p.Dir)
+			r.Branch, r.Commit = e.gitInfo(p.Dir)
 		}
 		r.State = stateWord(p, containersOf[p.ID])
 		r.Current = st.Projects[p.Project] != nil && st.Projects[p.Project].Current == p.ID
@@ -184,15 +184,17 @@ func (e *Env) Status(ctx context.Context, key string) (*Status, error) {
 	if err != nil {
 		return nil, err
 	}
-	cs, err := dock.Containers(ctx, p.ComposeProject)
+	e.warm(st, p) // Docker, alm's links and its groups at once
+	cs, err := e.containersOf(ctx, p.ComposeProject)
 	if err != nil {
 		return nil, err
 	}
-	routes, err := alm.Routes(ctx)
+	routes, err := e.almRoutes(ctx)
 	if err != nil {
 		return nil, err
 	}
-	s := &Status{ID: p.ID, Dir: p.Dir, Branch: gitx.Branch(p.Dir), Commit: gitx.Commit(p.Dir), Compose: p.ComposeProject,
+	branch, commit := e.gitInfo(p.Dir)
+	s := &Status{ID: p.ID, Dir: p.Dir, Branch: branch, Commit: commit, Compose: p.ComposeProject,
 		State: stateWord(p, cs), Error: p.Error, Volumes: p.Volumes, Updated: p.Updated}
 	if pr := st.Projects[p.Project]; pr != nil && pr.Current == p.ID {
 		s.Current, s.CurrentURL = true, naming.URL(pr.CurrentLink)
@@ -206,7 +208,7 @@ func (e *Env) Status(ctx context.Context, key string) (*Status, error) {
 			used[c.Service] = true
 			ss.Container, ss.State, ss.Health = c.Name, c.State, c.Health
 			if c.State == "running" {
-				ss.HostPort = dock.HostPort(ctx, c.Name, svc.ContainerPort)
+				ss.HostPort = e.hostPort(ctx, c, svc.ContainerPort)
 			}
 		}
 		if sh, shared := p.Shares[n]; shared {
@@ -241,7 +243,7 @@ func (e *Env) checkGroups(ctx context.Context, st *state.State, p *state.Preview
 	if p.Group != "" && p.Status != "down" {
 		want, err := previewEntries(p, e.wakePort())
 		if err == nil {
-			rs, err := alm.Group(ctx, p.Group)
+			rs, err := e.almGroup(ctx, p.Group)
 			if err == nil {
 				checks = append(checks, CompareEntries(p.Group, want, alm.Entries(p.Group, rs)))
 			}
@@ -261,7 +263,7 @@ func (e *Env) checkGroups(ctx context.Context, st *state.State, p *state.Preview
 		return checks, mine
 	}
 	want, _ := ProjectEntries(st, p.Project, e.wakePort())
-	rs, err := alm.Group(ctx, pr.Group)
+	rs, err := e.almGroup(ctx, pr.Group)
 	if err != nil {
 		return checks, mine
 	}

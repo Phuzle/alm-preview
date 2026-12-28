@@ -83,6 +83,9 @@ type Server struct {
 func New(b Backend, home string, origins []string, version string) *Server {
 	s := &Server{Backend: b, Pairing: pairing.Store{Home: home}, Origins: origins, Version: version, Home: home}
 	s.events = newHub(s.snapshot)
+	if rf, ok := b.(Refresher); ok {
+		s.events.refresh, s.events.invalidate = rf.Refresh, rf.Invalidate
+	}
 	s.Activity = NewActivityLog(s.events.stale)
 	s.Long = s.Activity
 	if sl, ok := b.(Sleeper); ok {
@@ -329,6 +332,7 @@ func (s *Server) previews(w http.ResponseWriter, r *http.Request) {
 		fail(w, statusOf(err), err)
 		return
 	}
+	s.ageHeader(w)
 	reply(w, snap)
 }
 
@@ -340,6 +344,7 @@ func (s *Server) status(w http.ResponseWriter, r *http.Request) {
 		fail(w, statusOf(err), err)
 		return
 	}
+	s.ageHeader(w)
 	reply(w, st)
 }
 

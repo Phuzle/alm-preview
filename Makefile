@@ -14,7 +14,7 @@ test:
 
 # Brings up a tiny compose project in Docker and links it with alm's proxy.
 integration: build
-	ALM_PREVIEW_INTEGRATION=1 go test -count=1 -v -run Integration ./...
+	ALM_PREVIEW_INTEGRATION=1 go test -count=1 -timeout 30m -v -run Integration ./...
 
 # Install this folder as the plugin, so edits count after `make build`.
 link: build

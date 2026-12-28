@@ -14,3 +14,50 @@ func TestExitCode(t *testing.T) {
 		}
 	}
 }
+
+func TestParsePorts(t *testing.T) {
+	got := parsePorts("0.0.0.0:32768->80/tcp, [::]:32768->80/tcp, 127.0.0.1:41022->8080/tcp, 5432/tcp, 0.0.0.0:9000-9001->7000-7001/tcp, 0.0.0.0:5353->53/udp, [fe80::1]:6000->6000/tcp, [::]:7777->7777/tcp")
+	want := map[int]string{
+		80:   "127.0.0.1:32768",
+		8080: "127.0.0.1:41022",
+		7000: "127.0.0.1:9000",
+		7001: "127.0.0.1:9001",
+		7777: "127.0.0.1:7777", // every address, IPv6 included, is fine
+	}
+	if len(got) != len(want) {
+		t.Fatalf("parsePorts = %v, want %v", got, want)
+	}
+	for k, v := range want {
+		if got[k] != v {
+			t.Errorf("port %d: %q, want %q", k, got[k], v)
+		}
+	}
+	if len(parsePorts("")) != 0 {
+		t.Error("no ports should be an empty map")
+	}
+}
+
+func TestParseAll(t *testing.T) {
+	out := "pv-shop-main-web-1\tpv-shop-main\tweb\t1\trunning\thealthy\tUp 3 hours (healthy)\t127.0.0.1:41022->8080/tcp\n" +
+		"pv-shop-main-db-1\tpv-shop-main\tdb\t1\trunning\tnone\tUp 3 hours\t5432/tcp\n" +
+		"pv-shop-main-init-1\tpv-shop-main\tinit\t1\texited\tnone\tExited (0) 3 hours ago\t\n" +
+		"pv-hello-feat-web-1\tpv-hello-feat\tweb\t1\texited\tnone\tExited (137) 2 seconds ago\t\n" +
+		"loose\t\tx\t1\trunning\tnone\tUp\t\n"
+	all := parseAll(out)
+	if len(all) != 2 {
+		t.Fatalf("projects: %v", all)
+	}
+	shop := all["pv-shop-main"]
+	if len(shop) != 3 || shop[0].Service != "db" || shop[2].Service != "web" {
+		t.Fatalf("pv-shop-main sorted by service: %+v", shop)
+	}
+	if shop[2].Ports[8080] != "127.0.0.1:41022" || shop[2].Health != "healthy" {
+		t.Errorf("web: %+v", shop[2])
+	}
+	if !shop[1].Finished() {
+		t.Errorf("init exited 0 should be finished: %+v", shop[1])
+	}
+	if feat := all["pv-hello-feat"]; feat[0].Done || feat[0].Ports == nil {
+		t.Errorf("feat: %+v", feat[0])
+	}
+}
