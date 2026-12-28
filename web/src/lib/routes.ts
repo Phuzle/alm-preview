@@ -3,12 +3,16 @@
 
 export type Route =
   | { page: "previews" }
-  | { page: "preview"; project: string; slug: string; tab: "overview" | "logs" | "settings" }
+  | { page: "preview"; project: string; slug: string; tab: PreviewTab }
   | { page: "remove"; project: string; slug: string }
   | { page: "shared" }
   | { page: "activity" }
   | { page: "settings" }
   | { page: "notfound" }
+
+/** A preview page's tabs; the first is at the page's own address. */
+export const previewTabs = ["services", "logs", "data", "hooks", "settings"] as const
+export type PreviewTab = (typeof previewTabs)[number]
 
 export function match(pathname: string): Route {
   const parts = pathname
@@ -29,8 +33,8 @@ export function match(pathname: string): Route {
   }
   if (parts[0] === "p" && (parts.length === 3 || parts.length === 4)) {
     if (parts[3] === "remove") return { page: "remove", project: parts[1], slug: parts[2] }
-    const tab = parts[3] ?? "overview"
-    if (tab === "overview" || tab === "logs" || tab === "settings") return { page: "preview", project: parts[1], slug: parts[2], tab }
+    const tab = parts[3] ?? "services"
+    if ((previewTabs as readonly string[]).includes(tab)) return { page: "preview", project: parts[1], slug: parts[2], tab: tab as PreviewTab }
   }
   return { page: "notfound" }
 }

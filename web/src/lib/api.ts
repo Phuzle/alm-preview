@@ -65,4 +65,5 @@ export async function apiSend<T>(method: "POST" | "PUT" | "DELETE", path: string
 export const previewPath = (id: string) => `/api/previews/${id.split("/").map(encodeURIComponent).join("/")}`
 
 /** The app's own address of one preview. */
-export const pagePath = (id: string, tab?: "logs" | "settings") => `/p/${id.split("/").map(encodeURIComponent).join("/")}${tab ? `/${tab}` : ""}`
+export const pagePath = (id: string, tab?: "logs" | "data" | "hooks" | "settings") =>
+  `/p/${id.split("/").map(encodeURIComponent).join("/")}${tab ? `/${tab}` : ""}`

@@ -324,43 +324,94 @@ function row(p: Pv) {
 }
 
 function status(p: Pv) {
+  const name = `pv-${project(p)}-${slug(p)}`
+  // What it takes from other previews, and who takes from it (from `shares`).
+  const taken = shares.flatMap((sh) => sh.users.filter((u) => u.id === p.id).map((u) => ({ sh, u })))
+  const shareMap = Object.fromEntries(
+    taken.map(({ sh, u }) => {
+      const prov = previews.find((x) => x.id === sh.provider)
+      return [
+        u.service,
+        {
+          provider: sh.provider,
+          provider_service: sh.service,
+          alias: `${sh.service}.${sh.provider.replace("/", "-")}`,
+          port: 8080,
+          host: prov ? host(prov, { name: sh.service, state: "running" }) : "",
+          stub: u.stub,
+          attached: u.hook_error ? undefined : ago(3_600_000),
+          hook_error: u.hook_error,
+        },
+      ]
+    }),
+  )
+  const consumers = shares
+    .filter((sh) => sh.provider === p.id)
+    .flatMap((sh) =>
+      sh.users.map((u) => ({
+        consumer: u.id,
+        service: u.service,
+        provider: p.id,
+        provider_service: sh.service,
+        alias: `${sh.service}.${p.id.replace("/", "-")}`,
+        port: 8080,
+        host: host(p, { name: sh.service, state: "running" }),
+        stub: u.stub,
+        attached: u.hook_error ? undefined : ago(3_600_000),
+        hook_error: u.hook_error,
+      })),
+    )
+  const svc = (s: Svc) => ({
+    name: s.name,
+    container: s.state === "missing" ? undefined : `${name}-${s.name}-1`,
+    state: s.state,
+    health: s.health,
+    host_port: s.state === "running" ? `127.0.0.1:${52000 + s.name.length * 7}` : undefined,
+    url: `https://${host(p, s)}`,
+    link: p.state.startsWith("sleeping") ? "down" : "up",
+    public: s.public,
+  })
+  const own = p.services.filter((s) => !s.internal).map(svc)
+  const fromShares = taken
+    .filter(({ u }) => !p.services.some((s) => s.name === u.service))
+    .map(({ sh, u }) => ({
+      name: u.service,
+      container: `${name}-${u.service}-1`,
+      state: "running",
+      health: "healthy",
+      url: `https://${shareMap[u.service].host}`,
+      link: `shared from ${sh.provider}`,
+    }))
   return {
     id: p.id,
     dir: `${home}/${project(p)}-${slug(p)}`,
     branch: p.branch,
     commit: p.commit,
-    compose_project: `pv-${project(p)}-${slug(p)}`,
+    compose_project: name,
     state: p.state,
     error: p.error,
     current: !!p.current,
     current_url: p.current ? `https://${project(p)}.localhost` : undefined,
-    services: p.services.map((s) => ({
-      name: s.name,
-      container: s.state === "missing" ? undefined : `pv-${project(p)}-${slug(p)}-${s.name}-1`,
-      state: s.state,
-      health: s.health,
-      host_port: s.state === "running" ? String(52000 + s.name.length * 7) : undefined,
-      url: s.internal ? "" : `https://${host(p, s)}`,
-      link: s.internal ? "missing" : p.state.startsWith("sleeping") ? "down" : "up",
-      public: s.public,
-    })),
-    volumes: [`pv-${project(p)}-${slug(p)}_data`],
-    updated: new Date(Date.now() - 3600_000).toISOString(),
-    consumers:
-      p.id === "shop/main"
+    services: [...own, ...fromShares],
+    network_only: p.services
+      .filter((s) => s.internal)
+      .map((s) => ({ name: s.name, container: `${name}-${s.name}-1`, state: s.state, health: s.health, url: "", link: "network only" })),
+    volumes: [`${name}_data`, ...(p.services.some((s) => s.internal) ? [`${name}_db`] : [])],
+    updated: ago(2 * 3_600_000),
+    shares: taken.length ? shareMap : undefined,
+    consumers: consumers.length ? consumers : undefined,
+    hooks:
+      project(p) === "shop"
         ? [
-            {
-              consumer: "shop/checkout",
-              service: "api",
-              provider: "shop/main",
-              provider_service: "api",
-              alias: "api",
-              port: 8080,
-              host: "api.main.shop.localhost",
-              stub: "forwarder",
-            },
+            { name: "on_create", run: "./scripts/seed-db.sh", ran: p.state.startsWith("failed") ? undefined : ago(86_400_000) },
+            { name: "on_purge", run: "./scripts/drop-shared-db.sh" },
           ]
-        : undefined,
+        : p.id === "sso/main"
+          ? [
+              { name: "on_attach", run: "./scripts/add-client.sh" },
+              { name: "on_detach", run: "./scripts/remove-client.sh" },
+            ]
+          : undefined,
   }
 }
 
