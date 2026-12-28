@@ -18,6 +18,7 @@ func TestExpand(t *testing.T) {
 		"{{ url.keycloak }}/realms/shop":  "https://keycloak.checkout.shop.localhost/realms/shop",
 		"{{host.web}}":                    "checkout.shop.localhost",
 		"{{preview.slug}}-{{preview.id}}": "checkout-shop/checkout",
+		"{{preview.key}}":                 "checkout",
 		"{{project}}":                     "shop",
 		"no templates here":               "no templates here",
 		"${SHELL_VAR} stays {{project}}":  "${SHELL_VAR} stays shop",
@@ -51,5 +52,11 @@ func TestExpandAll(t *testing.T) {
 	}
 	if _, err := vars().ExpandAll(map[string]string{"X": "{{bad}}"}); err == nil || !strings.Contains(err.Error(), "env X") {
 		t.Fatalf("error = %v", err)
+	}
+}
+
+func TestKeyHasNoDashes(t *testing.T) {
+	if got, err := New("shop", "my-feat", nil).Expand("{{preview.key}}"); err != nil || got != "my_feat" {
+		t.Fatalf("preview.key = %q, %v", got, err)
 	}
 }

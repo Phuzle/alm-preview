@@ -65,7 +65,8 @@ env:
 Every `port_env` is set to `0`, so Docker picks free host ports and previews
 never clash; alm's proxy finds the port again each time. Anything that names a
 URL (CORS origins, redirect URIs) should use `{{url.SERVICE}}`. Templates:
-`{{url.SERVICE}}`, `{{host.SERVICE}}`, `{{preview.slug}}`, `{{preview.id}}`,
+`{{url.SERVICE}}`, `{{host.SERVICE}}`, `{{preview.slug}}`, `{{preview.key}}`
+(the slug with `_` for `-`, for database names), `{{preview.id}}`,
 `{{project}}`. Other keys: `start.profiles`, `start.ready_timeout` (seconds),
 `start.labels: false` (skip the override file that labels containers
 `alm.preview=ID`), and per service `compose_service` (when the compose name

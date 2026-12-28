@@ -1,5 +1,6 @@
 // Package tmpl expands the manifest's {{…}} templates: {{url.SERVICE}},
-// {{host.SERVICE}}, {{preview.slug}}, {{preview.id}} and {{project}}.
+// {{host.SERVICE}}, {{preview.slug}}, {{preview.key}}, {{preview.id}} and
+// {{project}}.
 package tmpl
 
 import (
@@ -21,6 +22,8 @@ func New(project, slug string, hosts map[string]string) Vars {
 		"project":      project,
 		"preview.slug": slug,
 		"preview.id":   project + "/" + slug,
+		// The slug with _ for -, for names in databases.
+		"preview.key": strings.ReplaceAll(slug, "-", "_"),
 	}
 	for svc, h := range hosts {
 		v["host."+svc] = h
