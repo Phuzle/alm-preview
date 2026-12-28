@@ -17,6 +17,8 @@ const RemovePage = lazy(() => import("@/pages/remove"))
 const SharedPage = lazy(() => import("@/pages/shared"))
 const ActivityPage = lazy(() => import("@/pages/activity"))
 const SettingsPage = lazy(() => import("@/pages/settings"))
+// The shared parts with sample data, for whoever builds a page (dev only).
+const PartsPage = import.meta.env.DEV ? lazy(() => import("@/pages/parts")) : null
 const NotFoundPage = lazy(() => import("@/pages/placeholders").then((m) => ({ default: m.NotFoundPage })))
 
 const titles: Record<string, string> = { previews: "Previews", shared: "Shared services", activity: "Activity", settings: "Settings", notfound: "Not found" }
@@ -24,14 +26,18 @@ const titles: Record<string, string> = { previews: "Previews", shared: "Shared s
 function Page() {
   const { pathname } = useRouter()
   const route = match(pathname)
+  const parts = PartsPage && pathname === "/__parts"
   useEffect(() => {
     document.title =
       (route.page === "preview"
         ? `${route.project}/${route.slug}${route.tab === "overview" ? "" : ` · ${route.tab}`}`
         : route.page === "remove"
           ? `Remove ${route.project}/${route.slug}`
-          : titles[route.page]) + " · alm-preview"
-  }, [route])
+          : parts
+            ? "Parts"
+            : titles[route.page]) + " · alm-preview"
+  }, [route, parts])
+  if (parts) return <PartsPage />
   switch (route.page) {
     case "previews":
       return <PreviewsPage />

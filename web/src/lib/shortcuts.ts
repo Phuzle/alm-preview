@@ -8,7 +8,11 @@ export interface Shortcut {
 }
 
 export const shortcuts: Shortcut[] = [
-  { keys: ["/"], what: "Search previews (or this page's filter)" },
+  { keys: ["⌘", "K"], what: "Jump to a preview, service, address or action" },
+  { keys: ["/"], what: "Filter this page's list" },
+  { keys: ["J", "K"], what: "Move down and up a list" },
+  { keys: ["Enter"], what: "Open the selected row" },
+  { keys: ["O"], what: "Open the selected row's address" },
   { keys: ["N"], what: "New preview" },
   { keys: ["?"], what: "Show these shortcuts" },
   { keys: ["Space"], what: "Pause or follow the logs", where: "Logs" },
@@ -30,8 +34,14 @@ export function typing(t: EventTarget | null): boolean {
   return !!el.isContentEditable || ["INPUT", "TEXTAREA", "SELECT"].includes(el.tagName)
 }
 
-/** Which shortcut e is, if any: "search", "new" or "help". */
-export function shortcutFor(e: KeyLike, enabled: boolean): "search" | "new" | "help" | null {
+export type ShortcutName = "jump" | "search" | "new" | "help" | "down" | "up" | "open"
+
+/**
+ * Which shortcut e is, if any. ⌘K (Ctrl+K) works everywhere, even with
+ * single keys off; single keys only when nothing is being typed.
+ */
+export function shortcutFor(e: KeyLike, enabled: boolean): ShortcutName | null {
+  if ((e.metaKey || e.ctrlKey) && !e.altKey && (e.key === "k" || e.key === "K")) return "jump"
   if (!enabled || e.metaKey || e.ctrlKey || e.altKey || typing(e.target)) return null
   // An open dialog takes its own keys.
   if (typeof document !== "undefined" && document.querySelector("[role=dialog]")) return null
@@ -43,6 +53,12 @@ export function shortcutFor(e: KeyLike, enabled: boolean): "search" | "new" | "h
       return "new"
     case "?":
       return "help"
+    case "j":
+      return "down"
+    case "k":
+      return "up"
+    case "o":
+      return "open"
   }
   return null
 }

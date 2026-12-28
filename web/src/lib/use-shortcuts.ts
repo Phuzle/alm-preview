@@ -1,8 +1,11 @@
 import { useEffect, useRef } from "react"
-import { shortcutFor } from "./shortcuts"
+import { shortcutFor, type ShortcutName } from "./shortcuts"
 
-/** Listens for the single-key shortcuts while enabled. */
-export function useShortcuts(enabled: boolean, on: { search: () => boolean; new: () => void; help: () => void }) {
+/**
+ * Listens for the shortcuts. A handler that returns false didn't use the
+ * key, which then does what it normally does.
+ */
+export function useShortcuts(enabled: boolean, on: Partial<Record<ShortcutName, () => boolean | void>>) {
   const ref = useRef(on)
   useEffect(() => {
     ref.current = on
@@ -10,13 +13,9 @@ export function useShortcuts(enabled: boolean, on: { search: () => boolean; new:
   useEffect(() => {
     const listener = (e: KeyboardEvent) => {
       const s = shortcutFor(e, enabled)
-      if (!s) return
-      if (s === "search") {
-        if (ref.current.search()) e.preventDefault()
-        return
-      }
-      e.preventDefault()
-      ref.current[s]()
+      const fn = s && ref.current[s]
+      if (!fn) return
+      if (fn() !== false) e.preventDefault()
     }
     window.addEventListener("keydown", listener)
     return () => window.removeEventListener("keydown", listener)
