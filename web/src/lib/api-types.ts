@@ -216,6 +216,7 @@ export interface SharedUser {
   state: string
   stub: string
   hook_error: string
+  attached?: string
 }
 
 export interface Snapshot {
