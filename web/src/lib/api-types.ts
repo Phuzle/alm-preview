@@ -60,6 +60,7 @@ export interface HostInfo {
   public?: boolean
   current?: boolean
   shared?: boolean
+  fixed?: boolean
 }
 
 export interface Item {
@@ -114,6 +115,32 @@ export interface RemovePlan {
   bytes: number
   hash: string
   warnings: string[] | null
+}
+
+export interface Resolved {
+  host: string
+  path: string
+  link: boolean
+  rule?: ResolvedRule
+  skipped: ResolvedRule[] | null
+  preview?: string
+  state?: string
+  wakes?: boolean
+  service?: string
+  container?: string
+  host_port?: string
+  source?: string
+  target?: string
+  why?: string
+}
+
+export interface ResolvedRule {
+  id?: string
+  path?: string
+  header?: Match
+  cookie?: Match
+  target: string
+  note?: string
 }
 
 export interface Row {
