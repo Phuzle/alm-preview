@@ -229,10 +229,15 @@ func summarise(cs []dock.Container) string {
 	if len(cs) == 0 {
 		return "no containers"
 	}
-	running, unhealthy := 0, 0
+	// One-shot jobs that finished (exit 0) don't count while the rest runs:
+	// a database setup job is done, not down.
+	running, unhealthy, finished := 0, 0, 0
 	for _, c := range cs {
 		if c.State == "running" {
 			running++
+		}
+		if c.Finished() {
+			finished++
 		}
 		if c.Health == "unhealthy" {
 			unhealthy++
@@ -241,12 +246,12 @@ func summarise(cs []dock.Container) string {
 	switch {
 	case unhealthy > 0:
 		return fmt.Sprintf("unhealthy (%d)", unhealthy)
-	case running == len(cs):
+	case running == len(cs), running > 0 && running+finished == len(cs):
 		return "running"
 	case running == 0:
 		return "stopped"
 	}
-	return fmt.Sprintf("partial (%d/%d running)", running, len(cs))
+	return fmt.Sprintf("partial (%d/%d running)", running, len(cs)-finished)
 }
 
 func bg() context.Context { return context.Background() }

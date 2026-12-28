@@ -28,12 +28,28 @@ func TestSummarise(t *testing.T) {
 	run := dock.Container{State: "running"}
 	off := dock.Container{State: "exited"}
 	sick := dock.Container{State: "running", Health: "unhealthy"}
+	job := dock.Container{State: "exited", Done: true} // a setup job that finished
 	cases := map[string][]dock.Container{
 		"no containers":         nil,
 		"running":               {run, run},
 		"stopped":               {off},
 		"partial (1/2 running)": {run, off},
 		"unhealthy (1)":         {run, sick},
+	}
+	// Finished setup jobs don't make a running preview partial, nor a
+	// stopped one running.
+	for _, c := range []struct {
+		want string
+		cs   []dock.Container
+	}{
+		{"running", []dock.Container{run, job, job}},
+		{"partial (1/2 running)", []dock.Container{run, off, job}},
+		{"stopped", []dock.Container{off, job}},
+		{"stopped", []dock.Container{job}},
+	} {
+		if got := summarise(c.cs); got != c.want {
+			t.Errorf("summarise(%v) = %q, want %q", c.cs, got, c.want)
+		}
 	}
 	for want, cs := range cases {
 		if got := summarise(cs); got != want {

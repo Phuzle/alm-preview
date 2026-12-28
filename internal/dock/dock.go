@@ -11,6 +11,7 @@ import (
 	"net"
 	"os/exec"
 	"sort"
+	"strconv"
 	"strings"
 	"time"
 )
@@ -54,12 +55,18 @@ type Container struct {
 	Number  string `json:"number"`
 	State   string `json:"state"`  // running, exited, created…
 	Health  string `json:"health"` // healthy, unhealthy, starting, none
+	// Done: it exited with code 0, like a one-shot setup job (a database
+	// init) that ran to the end.
+	Done bool `json:"done,omitempty"`
 }
+
+// Finished tells whether c ran to the end with success.
+func (c Container) Finished() bool { return c.State == "exited" && c.Done }
 
 // Containers lists a compose project's containers, running or not.
 func Containers(ctx context.Context, project string) ([]Container, error) {
 	s, err := run(ctx, "ps", "-a", "--filter", "label="+ProjectLabel+"="+project, "--format",
-		`{{.Names}}	{{.Label "com.docker.compose.service"}}	{{.Label "com.docker.compose.container-number"}}	{{.State}}	{{.HealthStatus}}`)
+		`{{.Names}}	{{.Label "com.docker.compose.service"}}	{{.Label "com.docker.compose.container-number"}}	{{.State}}	{{.HealthStatus}}	{{.Status}}`)
 	if err != nil {
 		return nil, err
 	}
@@ -69,7 +76,9 @@ func Containers(ctx context.Context, project string) ([]Container, error) {
 		if len(f) < 5 {
 			continue
 		}
-		out = append(out, Container{Name: f[0], Service: f[1], Number: f[2], State: f[3], Health: f[4]})
+		c := Container{Name: f[0], Service: f[1], Number: f[2], State: f[3], Health: f[4]}
+		c.Done = len(f) > 5 && c.State == "exited" && exitCode(f[5]) == 0
+		out = append(out, c)
 	}
 	sort.Slice(out, func(i, j int) bool {
 		if out[i].Service != out[j].Service {
@@ -78,6 +87,18 @@ func Containers(ctx context.Context, project string) ([]Container, error) {
 		return out[i].Number < out[j].Number
 	})
 	return out, nil
+}
+
+// exitCode reads the code from docker's status, like "Exited (0) 9 minutes
+// ago"; -1 when there is none.
+func exitCode(status string) int {
+	_, rest, ok := strings.Cut(status, "(")
+	code, _, ok2 := strings.Cut(rest, ")")
+	n, err := strconv.Atoi(code)
+	if !ok || !ok2 || err != nil {
+		return -1
+	}
+	return n
 }
 
 // ByService picks the first container of each compose service.
