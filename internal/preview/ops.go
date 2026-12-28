@@ -5,11 +5,13 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"path/filepath"
 	"strings"
 	"time"
 
 	"github.com/phuzle/alm-preview/internal/alm"
 	"github.com/phuzle/alm-preview/internal/dock"
+	"github.com/phuzle/alm-preview/internal/manifest"
 	"github.com/phuzle/alm-preview/internal/naming"
 	"github.com/phuzle/alm-preview/internal/state"
 )
@@ -168,14 +170,56 @@ type Status struct {
 	CurrentURL string          `json:"current_url,omitempty"`
 	Services   []ServiceStatus `json:"services"`
 	Others     []string        `json:"other_containers,omitempty"` // containers of no manifest service
-	Volumes    []string        `json:"volumes,omitempty"`
-	Updated    time.Time       `json:"updated"`
+	// NetworkOnly are those containers as services: no address, reached
+	// over the preview's own network only.
+	NetworkOnly []ServiceStatus `json:"network_only,omitempty"`
+	// Hooks are the manifest's hooks, with when on_create last ran to the
+	// end. on_attach and on_detach runs are per consumer (Consumers,
+	// Shares); on_purge keeps no record.
+	Hooks   []HookInfo `json:"hooks,omitempty"`
+	Volumes []string   `json:"volumes,omitempty"`
+	Updated time.Time  `json:"updated"`
 
 	Shares    map[string]*state.Share      `json:"shares,omitempty"`    // services it takes from other previews
 	Consumers []state.Attachment           `json:"consumers,omitempty"` // previews using its services
 	Wires     map[string]map[string]string `json:"wires,omitempty"`
 	Rules     []state.Rule                 `json:"rules,omitempty"`  // route rules on or to it
 	Groups    []GroupCheck                 `json:"groups,omitempty"` // what alm has against what state expects
+}
+
+// HookInfo is one of a manifest's hooks.
+type HookInfo struct {
+	Name string    `json:"name"`         // on_create, on_purge, on_attach, on_detach
+	Run  string    `json:"run"`          // the command
+	Ran  time.Time `json:"ran,omitzero"` // on_create: when it last ran to the end
+}
+
+// hooksOf reads p's manifest for its hooks, in manifest.HookNames order.
+// Only listed here, not run, so trust doesn't matter; a manifest that
+// can't be read gives none.
+func hooksOf(p *state.Preview) []HookInfo {
+	if p.Manifest == "" {
+		return nil
+	}
+	src := "repo"
+	if !strings.HasPrefix(p.Manifest, p.Dir+string(filepath.Separator)) {
+		src = "local"
+	}
+	m, err := manifest.Load(p.Manifest, p.Dir, src)
+	if err != nil {
+		return nil
+	}
+	var out []HookInfo
+	for _, n := range manifest.HookNames {
+		if run := m.Hook(n); run != "" {
+			h := HookInfo{Name: n, Run: run}
+			if n == "on_create" {
+				h.Ran = p.Initialized
+			}
+			out = append(out, h)
+		}
+	}
+	return out
 }
 
 // Status is `pv status ID`.
@@ -228,8 +272,10 @@ func (e *Env) Status(ctx context.Context, key string) (*Status, error) {
 	for _, c := range cs {
 		if !used[c.Service] {
 			s.Others = append(s.Others, fmt.Sprintf("%s (%s)", c.Name, c.State))
+			s.NetworkOnly = append(s.NetworkOnly, ServiceStatus{Name: c.Service, Container: c.Name, State: c.State, Health: c.Health, Link: "network only"})
 		}
 	}
+	s.Hooks = hooksOf(p)
 	s.Shares, s.Wires, s.Consumers = p.Shares, p.Wires, st.Consumers(p.ID)
 	s.Groups, s.Rules = e.checkGroups(ctx, st, p)
 	return s, nil
