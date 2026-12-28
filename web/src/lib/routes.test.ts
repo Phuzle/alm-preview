@@ -14,6 +14,7 @@ test("routes", () => {
   expect(match("/shared")).toEqual({ page: "shared" })
   expect(match("/shared/sso/main/keycloak")).toEqual({ page: "sharedService", provider: "sso/main", service: "keycloak" })
   expect(match("/shared/sso/main").page).toBe("notfound")
+  expect(match("/routing")).toEqual({ page: "routing" })
   expect(match("/p/a%20b/c")).toMatchObject({ project: "a b" })
   expect(match("/whatever").page).toBe("notfound")
 })
