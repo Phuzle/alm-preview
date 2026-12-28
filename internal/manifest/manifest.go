@@ -39,7 +39,10 @@ type Manifest struct {
 
 	// Hooks run code on the host, so trust covers them: on_attach and
 	// on_detach run in a provider's checkout when a consumer starts or stops
-	// using one of its shared services.
+	// using one of its shared services. on_create runs in the preview's own
+	// checkout after its first up that works (again after a failed run), and
+	// on_purge when `down --volumes` deletes its data: for data a preview
+	// keeps outside its own volumes, such as a database on a shared server.
 	Hooks map[string]any `yaml:"hooks,omitempty"`
 
 	// CAEnv names the env var that tells this project's runtime about an
@@ -60,7 +63,11 @@ type Manifest struct {
 
 // Start says how to bring the stack up.
 type Start struct {
-	Compose      []string `yaml:"compose,omitempty"`
+	Compose []string `yaml:"compose,omitempty"`
+	// Overrides are compose files kept beside a local manifest, outside the
+	// checkout, given after compose: every checkout gets them with no files
+	// of its own. Paths are relative to the manifest's folder.
+	Overrides    []string `yaml:"overrides,omitempty"`
 	Command      string   `yaml:"command,omitempty"`
 	Profiles     []string `yaml:"profiles,omitempty"`
 	EnvFile      string   `yaml:"env_file,omitempty"`
@@ -77,8 +84,12 @@ type Isolate struct {
 
 // Service is one endpoint of a preview.
 type Service struct {
-	ContainerPort  int    `yaml:"container_port"`
-	PortEnv        string `yaml:"port_env,omitempty"`
+	ContainerPort int    `yaml:"container_port"`
+	PortEnv       string `yaml:"port_env,omitempty"`
+	// Host gives the service a fixed address, HOST.PROJECT.localhost, the
+	// same for whichever preview runs it (one at a time): for a project's
+	// shared infrastructure, such as keycloak.app.localhost.
+	Host           string `yaml:"host,omitempty"`
 	Public         bool   `yaml:"public,omitempty"`
 	ComposeService string `yaml:"compose_service,omitempty"` // default: the service's own name
 	HTTPCheck      string `yaml:"http_check,omitempty"`      // a path polled until it answers below 500
@@ -126,7 +137,30 @@ func (m *Manifest) CopyableVolumes() []string {
 }
 
 // HookNames are the hooks a manifest may have.
-var HookNames = []string{"on_attach", "on_detach"}
+var HookNames = []string{"on_attach", "on_detach", "on_create", "on_purge"}
+
+// OverrideFiles are start.overrides as absolute paths.
+func (m *Manifest) OverrideFiles() []string {
+	var out []string
+	for _, f := range m.Start.Overrides {
+		out = append(out, filepath.Join(filepath.Dir(m.Path), f))
+	}
+	return out
+}
+
+// ComposeFiles are the files compose gets: start.compose (relative to the
+// checkout), then start.overrides (absolute).
+func (m *Manifest) ComposeFiles() []string {
+	return append(slices.Clone(m.Start.Compose), m.OverrideFiles()...)
+}
+
+// FixedHost is the fixed address of a service with host:, or "".
+func (m *Manifest) FixedHost(service string) string {
+	if s := m.Services[service]; s != nil && s.Host != "" {
+		return s.Host + "." + m.Name + "." + naming.Domain
+	}
+	return ""
+}
 
 // Hook is the command of a hook, or "".
 func (m *Manifest) Hook(name string) string {
@@ -222,6 +256,17 @@ func (m *Manifest) Validate() error {
 			add("start: %q must be a path inside the checkout", f)
 		}
 	}
+	for _, f := range m.Start.Overrides {
+		switch {
+		case m.Source != "local":
+			add("start.overrides is for a manifest kept outside the repo; list %q under start.compose", f)
+		case filepath.IsAbs(f) || strings.HasPrefix(filepath.Clean(f), ".."):
+			add("start.overrides: %q must be a path inside the manifest's folder", f)
+		}
+	}
+	if len(m.Start.Overrides) > 0 && m.Start.Command != "" {
+		add("start.overrides go with compose, not command")
+	}
 	if !slices.Contains([]string{"wait", "none"}, m.Start.Ready) {
 		add("start.ready is wait or none, not %q", m.Start.Ready)
 	}
@@ -244,6 +289,9 @@ func (m *Manifest) Validate() error {
 		}
 		if s.Public {
 			public = append(public, name)
+		}
+		if s.Host != "" && (!naming.ValidLabel(s.Host) || naming.CheckSlug(s.Host) != nil) {
+			add("services.%s.host %q: one label of lower-case letters, digits and dashes", name, s.Host)
 		}
 		if s.PortEnv != "" {
 			if other, dup := ports[s.PortEnv]; dup {
@@ -346,6 +394,20 @@ func (m *Manifest) TrustedPart() map[string]any {
 	// Only when set, so manifests approved before M4 keep their hash.
 	if c := m.CopyableVolumes(); len(c) > 0 {
 		part["copy_volumes"] = c
+	}
+	// Override files decide what runs, so their content is approved too.
+	if len(m.Start.Overrides) > 0 {
+		sums := map[string]string{}
+		for i, f := range m.OverrideFiles() {
+			b, err := os.ReadFile(f)
+			if err != nil {
+				sums[m.Start.Overrides[i]] = "missing"
+				continue
+			}
+			sum := sha256.Sum256(b)
+			sums[m.Start.Overrides[i]] = hex.EncodeToString(sum[:])
+		}
+		part["override_files"] = sums
 	}
 	return part
 }

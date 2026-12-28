@@ -76,6 +76,9 @@ func (e *Env) planDown(ctx context.Context, st *state.State, p *state.Preview, v
 		d.Items = append(d.Items, Item{Kind: "hook", Name: "on_detach of " + p.Shares[svc].Provider + " for " + svc})
 	}
 	if volumes {
+		if m, _ := e.purgeManifest(p); m != nil {
+			d.Items = append(d.Items, Item{Kind: "hook", Name: "on_purge of " + p.ID + " (its data outside its volumes)"})
+		}
 		for _, v := range dock.Exists(ctx, "volume", p.Volumes) {
 			d.Items = append(d.Items, Item{Kind: "volume", Name: v, Size: sizes[v]})
 		}
@@ -287,6 +290,14 @@ func (e *Env) remove(ctx context.Context, p *state.Preview, volumes bool) error 
 	}
 	var keptVols, keptImgs []string
 	if volumes {
+		switch m, err := e.purgeManifest(p); {
+		case err != nil:
+			errs = append(errs, "on_purge didn't run: "+err.Error())
+		case m != nil:
+			if err := e.runOwnHook(ctx, "on_purge", p, m); err != nil {
+				errs = append(errs, err.Error())
+			}
+		}
 		for _, v := range dock.Exists(ctx, "volume", p.Volumes) {
 			if err := dock.RemoveVolume(ctx, v); err != nil {
 				errs = append(errs, err.Error())

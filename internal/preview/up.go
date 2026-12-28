@@ -90,7 +90,14 @@ func (e *Env) MakePlan(dir string, o UpOptions) (*Plan, error) {
 			p.Hosts[name] = sh.Host // {{url.SERVICE}} names the shared one
 			continue
 		}
+		if h := m.FixedHost(name); h != "" {
+			p.Hosts[name] = h
+			continue
+		}
 		p.Hosts[name] = naming.Host(m.Name, slug, name, m.Services[name].Public)
+	}
+	if err := hostsFree(st, id, p.Hosts); err != nil {
+		return nil, err
 	}
 	vars := tmpl.New(m.Name, slug, p.Hosts)
 	env, err := vars.ExpandAll(m.Env)
@@ -286,7 +293,7 @@ func (e *Env) Up(ctx context.Context, dir string, o UpOptions) (*UpResult, error
 		p.Project, p.Slug, p.Dir = m.Name, plan.Slug, m.Root
 		p.Manifest, p.ManifestHash = m.Path, m.TrustHash()
 		p.ComposeProject, p.ImageTag = plan.Compose, naming.ImageTag(plan.Slug)
-		p.ComposeFiles, p.Command = m.Start.Compose, m.Start.Command != ""
+		p.ComposeFiles, p.Command = m.ComposeFiles(), m.Start.Command != ""
 		p.Branch, p.Commit = gitx.Branch(m.Root), gitx.Commit(m.Root)
 		oldSvcs := p.Services
 		p.Services = map[string]state.Service{}
@@ -446,6 +453,9 @@ func (e *Env) Up(ctx context.Context, dir string, o UpOptions) (*UpResult, error
 	// may have lost them.
 	res.Warnings = append(res.Warnings, e.attach(ctx, plan.ID, nil)...)
 	res.Warnings = append(res.Warnings, e.reattach(ctx, plan.ID)...)
+	if len(o.Only) == 0 {
+		res.Warnings = append(res.Warnings, e.created(ctx, plan.ID, m)...)
+	}
 	if len(dropped) > 0 {
 		e.dropNetwork(ctx)
 	}
@@ -466,7 +476,7 @@ func (e *Env) start(ctx context.Context, plan *Plan, o UpOptions) error {
 		return nil
 	}
 	base := []string{"-p", plan.Compose}
-	for _, f := range m.Start.Compose {
+	for _, f := range m.ComposeFiles() {
 		base = append(base, "-f", f)
 	}
 	if f := m.Start.EnvFile; f != "" {

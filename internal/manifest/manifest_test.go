@@ -333,3 +333,35 @@ func TestVolumesM4(t *testing.T) {
 		t.Error("unknown volume key accepted")
 	}
 }
+
+func TestHostAndOverrides(t *testing.T) {
+	m := &Manifest{Name: "app", Source: "repo", Start: Start{Compose: []string{"c.yml"}, Overrides: []string{"x.yml"}, Ready: "wait"},
+		Services: map[string]*Service{"kc": {ContainerPort: 80, Host: "Bad_Host"}}}
+	err := m.Validate()
+	if err == nil || !strings.Contains(err.Error(), "start.overrides is for a manifest kept outside") || !strings.Contains(err.Error(), "services.kc.host") {
+		t.Fatalf("Validate: %v", err)
+	}
+	m.Source, m.Start.Overrides, m.Services["kc"].Host = "local", []string{"../x.yml"}, "keycloak"
+	if err := m.Validate(); err == nil || !strings.Contains(err.Error(), "inside the manifest's folder") {
+		t.Fatalf("Validate: %v", err)
+	}
+
+	dir := t.TempDir()
+	m.Path, m.Start.Overrides = filepath.Join(dir, "app.yml"), []string{"app/o.yml"}
+	if err := m.Validate(); err != nil {
+		t.Fatal(err)
+	}
+	if got := m.FixedHost("kc"); got != "keycloak.app.localhost" {
+		t.Fatalf("FixedHost = %q", got)
+	}
+	if f := m.ComposeFiles(); len(f) != 2 || f[1] != filepath.Join(dir, "app", "o.yml") {
+		t.Fatalf("ComposeFiles = %v", f)
+	}
+	os.MkdirAll(filepath.Join(dir, "app"), 0o755)
+	os.WriteFile(filepath.Join(dir, "app", "o.yml"), []byte("a"), 0o644)
+	h1 := m.TrustHash()
+	os.WriteFile(filepath.Join(dir, "app", "o.yml"), []byte("b"), 0o644)
+	if m.TrustHash() == h1 {
+		t.Fatal("an override's content isn't part of the trust hash")
+	}
+}

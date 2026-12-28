@@ -59,7 +59,10 @@ type Preview struct {
 	// M4.
 	SeededFrom string    `json:"seeded_from,omitempty"` // the preview its volumes were copied from
 	Slept      time.Time `json:"slept,omitzero"`        // when it was put to sleep
-	Woken      time.Time `json:"woken,omitzero"`        // when it last woke
+	// Initialized: when its manifest's on_create hook ran to the end (zero
+	// with no hook, or until it works).
+	Initialized time.Time `json:"initialized,omitzero"`
+	Woken       time.Time `json:"woken,omitzero"` // when it last woke
 
 	Error   string    `json:"error,omitempty"`
 	Created time.Time `json:"created"`

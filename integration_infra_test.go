@@ -1,0 +1,141 @@
+package main
+
+// The infra integration test covers what a project's shared infrastructure
+// needs: a local manifest whose compose override lives beside it (no files
+// in the checkout), a service at a fixed address that one preview at a time
+// may hold, and on_create / on_purge hooks. Needs what TestIntegration does.
+
+import (
+	"crypto/rand"
+	"encoding/hex"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"strings"
+	"testing"
+
+	"github.com/phuzle/alm-preview/internal/manifest"
+	"github.com/phuzle/alm-preview/internal/trust"
+)
+
+func TestIntegrationInfra(t *testing.T) {
+	if os.Getenv("ALM_PREVIEW_INTEGRATION") == "" {
+		t.Skip("set ALM_PREVIEW_INTEGRATION=1 (needs Docker and alm's proxy)")
+	}
+	almBin, err := exec.LookPath("alm")
+	if err != nil {
+		t.Skip("alm isn't on PATH")
+	}
+	if err := exec.Command("docker", "info").Run(); err != nil {
+		t.Skip("Docker isn't answering")
+	}
+	os.MkdirAll(".test-tmp", 0o755)
+	tmp, err := os.MkdirTemp(".test-tmp", "infra-")
+	if err != nil {
+		t.Fatal(err)
+	}
+	tmp, _ = filepath.Abs(tmp)
+	tmp, _ = filepath.EvalSymlinks(tmp)
+	t.Cleanup(func() { os.RemoveAll(tmp) })
+	bin := filepath.Join(tmp, "alm-preview")
+	if out, err := exec.Command("go", "build", "-o", bin, ".").CombinedOutput(); err != nil {
+		t.Fatalf("build: %v\n%s", err, out)
+	}
+	home := filepath.Join(tmp, "home")
+	h := &harness{t: t, bin: bin, home: home,
+		env: append(os.Environ(), "ALM_PLUGIN_HOME="+home, "ALM_BIN="+almBin, "NO_COLOR=1")}
+
+	b := make([]byte, 3)
+	rand.Read(b)
+	project := "pvinf" + hex.EncodeToString(b)
+	repo := filepath.Join(tmp, "main")
+	copyTree(t, "examples/hello", repo)
+	os.RemoveAll(filepath.Join(repo, ".alm")) // the manifest is local
+	gitCmd(t, repo, "init", "-q", "-b", "main")
+	gitCmd(t, repo, "remote", "add", "origin", "https://example.com/pv/"+project+".git")
+	gitCmd(t, repo, "add", ".")
+	gitCmd(t, repo, "commit", "-q", "-m", "example")
+	other := filepath.Join(tmp, "other")
+	gitCmd(t, repo, "worktree", "add", "-q", "-b", "other", other)
+
+	// The local manifest and its override, side by side.
+	pdir := filepath.Join(home, "projects")
+	os.MkdirAll(filepath.Join(pdir, project), 0o755)
+	marks := filepath.Join(tmp, "marks")
+	os.MkdirAll(marks, 0o755)
+	os.WriteFile(filepath.Join(pdir, project, "override.yml"), []byte("services:\n  api:\n    environment:\n      PREVIEW_ID: from-override\n"), 0o644)
+	os.WriteFile(filepath.Join(pdir, project+".yml"), []byte(`name: `+project+`
+match: [example.com/pv/`+project+`]
+start:
+  compose: [compose.yaml]
+  overrides: [`+project+`/override.yml]
+services:
+  web: {container_port: 80, port_env: WEB_PORT, public: true}
+  api: {container_port: 80, port_env: API_PORT, host: infra}
+hooks:
+  on_create: echo "$PV_ID $PV_KEY $PV_URL_API" > `+marks+`/"$PV_KEY"
+  on_purge: rm `+marks+`/"$PV_KEY"
+`), 0o644)
+
+	mainID, otherID := project+"/main", project+"/other"
+	t.Cleanup(func() {
+		for _, id := range []string{mainID, otherID} {
+			h.run(tmp, "", "down", id, "--volumes", "--yes")
+		}
+	})
+	m, err := manifest.Find(repo, home)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if m.Source != "local" || len(m.ComposeFiles()) != 2 {
+		t.Fatalf("manifest: source %s, files %v", m.Source, m.ComposeFiles())
+	}
+	if err := trust.Approve(home, m.TrustHash(), m.Name, m.Path); err != nil {
+		t.Fatal(err)
+	}
+
+	// The override counts, the fixed address answers, on_create ran once.
+	h.must(repo, "up")
+	fixed := "https://infra." + project + ".localhost"
+	eventually(t, fixed, `"preview":"from-override"`)
+	mark, err := os.ReadFile(filepath.Join(marks, "main"))
+	if err != nil || strings.TrimSpace(string(mark)) != mainID+" main "+fixed {
+		t.Fatalf("on_create: %q %v", mark, err)
+	}
+	os.Remove(filepath.Join(marks, "main"))
+	h.must(repo, "up")
+	if _, err := os.Stat(filepath.Join(marks, "main")); err == nil {
+		t.Fatal("on_create ran again on the second up")
+	}
+	os.WriteFile(filepath.Join(marks, "main"), mark, 0o644)
+
+	// Another preview can't take the fixed address.
+	if out, err := h.run(other, "", "up"); err == nil || !strings.Contains(out, "address is taken") {
+		t.Fatalf("a second holder of %s: %v\n%s", fixed, err, out)
+	}
+
+	// Changing the override needs approval again.
+	os.WriteFile(filepath.Join(pdir, project, "override.yml"), []byte("services: {}\n"), 0o644)
+	if out, err := h.run(repo, "", "up"); err == nil || !strings.Contains(out, "not trusted") {
+		t.Fatalf("a changed override ran unapproved: %v\n%s", err, out)
+	}
+
+	// Down keeps the data; down --volumes runs on_purge.
+	h.must(tmp, "down", mainID, "--yes")
+	if _, err := os.Stat(filepath.Join(marks, "main")); err != nil {
+		t.Fatal("plain down ran on_purge")
+	}
+	m, _ = manifest.Find(repo, home)
+	trust.Approve(home, m.TrustHash(), m.Name, m.Path)
+	h.must(repo, "up")
+	out := h.must(tmp, "down", mainID, "--volumes", "--yes")
+	if !strings.Contains(out, "on_purge") {
+		t.Fatalf("down --volumes didn't list on_purge:\n%s", out)
+	}
+	if _, err := os.Stat(filepath.Join(marks, "main")); err == nil {
+		t.Fatal("on_purge didn't run")
+	}
+	// Free again.
+	h.must(other, "up")
+	eventually(t, fixed, `"preview":"`)
+}

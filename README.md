@@ -75,8 +75,30 @@ Keys for M2 are in [Shared services](#shared-services) and
 [Wiring and routing](#wiring-and-routing); `volumes:` is in
 [Seeding data](#seeding-data).
 
-**Trust.** The first `up` of a manifest, and any `up` after its `start`,
-`isolate`, `env`, `hooks` or copyable volumes change, shows those parts and asks. Approvals are
+**Fixed addresses.** `host: NAME` on a service gives it
+`https://NAME.PROJECT.localhost` in whichever preview runs it, for a project's
+shared infrastructure (`keycloak: {container_port: 8080, host: keycloak}` is
+`https://keycloak.shop.localhost`). One preview at a time holds it: `up` of
+another is refused until the first is down.
+
+**Overrides beside a local manifest.** A manifest kept in
+`$ALM_PLUGIN_HOME/projects/` may list `start.overrides`: compose files next to
+it (paths relative to its folder), given after `start.compose`. Every checkout
+of the project gets them with no files of its own, so a new worktree needs
+nothing copied in. Their content is part of trust.
+
+**Lifecycle hooks.** `on_create` runs in the preview's checkout after its first
+`up` that works; `on_purge` runs when `down --volumes` deletes its data. They
+are for data a preview keeps outside its own volumes, such as its database on
+a shared server. A failed `on_create` is a warning and runs again on the next
+`up`; a plain `down` forgets that it ran, so keep it idempotent. Both get
+`PV_ID`, `PV_PROJECT`, `PV_SLUG`, `PV_KEY` (the slug with `_` for `-`, for
+database names), `PV_COMPOSE_PROJECT`, `PV_URL` (the public service),
+`PV_URL_SERVICE` per service (upper case, `_` for `-`) and `PV_URLS`.
+
+**Trust.** The first `up` of a manifest, and any `up` after its `start`
+(override files included), `isolate`, `env`, `hooks` or copyable volumes
+change, shows those parts and asks. Approvals are
 kept by hash in `$ALM_PLUGIN_HOME/trust.json`. Without a terminal (MCP) an
 untrusted manifest is refused; `alm pv trust DIR` approves it from a terminal.
 
@@ -88,6 +110,7 @@ untrusted manifest is refused; `alm pv trust DIR` approves it from a terminal.
 | Compose project | `pv-PROJECT-SLUG` |
 | Public service | `https://SLUG.PROJECT.localhost` |
 | Other services | `https://SERVICE.SLUG.PROJECT.localhost` |
+| A service with `host: NAME` | `https://NAME.PROJECT.localhost` |
 | Current (`pv use`) | `https://PROJECT.localhost` |
 
 The slug `current` is reserved: `pv-PROJECT-current` is the project's proxy

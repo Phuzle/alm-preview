@@ -142,7 +142,7 @@ func (e *Env) Doctor(ctx context.Context, dir string) []Check {
 			add("templates", "fail", err.Error())
 		} else if len(m.Start.Compose) > 0 {
 			args := []string{"-p", plan.Compose}
-			for _, f := range m.Start.Compose {
+			for _, f := range m.ComposeFiles() {
 				args = append(args, "-f", f)
 			}
 			for _, pr := range m.Start.Profiles { // as up passes them
