@@ -16,7 +16,7 @@ func (b Envs) RunRemove(ctx context.Context, id string, data bool, hash string) 
 	return b.env().RunRemove(ctx, id, data, hash)
 }
 func (b Envs) SharedServices(ctx context.Context) ([]preview.SharedService, error) {
-	return b.env().SharedServices(ctx)
+	return b.readEnv().SharedServices(ctx)
 }
 func (b Envs) RestartShared(ctx context.Context, provider, service string) (string, error) {
 	return b.env().RestartShared(ctx, provider, service)

@@ -99,7 +99,9 @@ func Serve(ctx context.Context, home, version string, o ServeOptions) error {
 	if act == nil {
 		act = preview.DefaultActivity()
 	}
-	s := New(Envs{Home: home, WakePort: port, Activity: act}, home, Origins(), version)
+	cache := preview.NewCache()
+	cache.WarmAll(home) // the first page after a start needn't wait
+	s := New(Envs{Home: home, WakePort: port, Activity: act, Cache: cache}, home, Origins(), version)
 	s.Port = port
 	s.App = web.App()
 	defer s.Close()

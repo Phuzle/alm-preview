@@ -17,6 +17,11 @@ var PollEvery = 3 * time.Second
 // it changes. Memory is left out: docker stats is too slow to poll.
 type hub struct {
 	load func(ctx context.Context, memory bool) (*Snapshot, error)
+	// The backend's read cache (Refresher), when it has one: refresh reads
+	// Docker and alm again before each poll, invalidate drops it after a
+	// change (poke).
+	refresh    func(ctx context.Context) error
+	invalidate func()
 
 	mu      sync.Mutex
 	subs    map[chan []byte]bool
@@ -43,8 +48,16 @@ func (h *hub) close() {
 	}
 }
 
-// poke asks for a read now, after an action.
+// poke asks for a read now, after an action: what is cached is out of date.
 func (h *hub) poke() {
+	if h.invalidate != nil {
+		h.invalidate()
+	}
+	h.kickNow()
+}
+
+// kickNow asks for a read now.
+func (h *hub) kickNow() {
 	select {
 	case h.kick <- struct{}{}:
 	default:
@@ -65,7 +78,7 @@ func (h *hub) join(m map[chan []byte]bool) chan []byte {
 		go h.loop()
 	}
 	h.mu.Unlock()
-	h.poke()
+	h.kickNow() // a new listener changes nothing: the cache stays
 	return c
 }
 
@@ -108,7 +121,14 @@ func (h *hub) loop() {
 		}
 		h.mu.Unlock()
 		ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
-		snap, err := h.load(ctx, false)
+		var snap *Snapshot
+		var err error
+		if h.refresh != nil {
+			err = h.refresh(ctx) // the handlers then answer from this read too
+		}
+		if err == nil {
+			snap, err = h.load(ctx, false)
+		}
 		cancel()
 		var msg []byte
 		if err != nil {

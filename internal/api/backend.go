@@ -15,10 +15,43 @@ type Envs struct {
 	Home     string
 	WakePort int              // this service's port: sleeping previews link to it
 	Activity preview.Activity // last-request times for autosleep; nil knows nothing
+	// Cache answers the reads (List, Status, Routes, SharedServices); nil
+	// asks Docker, alm and git every time. Actions never use it.
+	Cache *preview.Cache
 }
 
 func (b Envs) env() *preview.Env {
 	return &preview.Env{Home: b.Home, Out: &bytes.Buffer{}, WakePort: b.WakePort}
+}
+
+// readEnv is env for a read: it answers from the cache.
+func (b Envs) readEnv() *preview.Env {
+	e := b.env()
+	e.Cache = b.Cache
+	return e
+}
+
+// Refresh reads Docker and alm again (Refresher).
+func (b Envs) Refresh(ctx context.Context) error {
+	if b.Cache == nil {
+		return nil
+	}
+	return b.Cache.Refresh(ctx)
+}
+
+// Invalidate drops what the cache holds (Refresher).
+func (b Envs) Invalidate() {
+	if b.Cache != nil {
+		b.Cache.Invalidate()
+	}
+}
+
+// DataAge is how old the cached Docker data is (Refresher).
+func (b Envs) DataAge() time.Duration {
+	if b.Cache == nil {
+		return 0
+	}
+	return b.Cache.Age()
 }
 
 // envFor is env for an action: what its commands print becomes the
@@ -32,11 +65,11 @@ func (b Envs) envFor(ctx context.Context) *preview.Env {
 }
 
 func (b Envs) List(ctx context.Context, memory bool) ([]preview.Row, error) {
-	return b.env().List(ctx, "", memory)
+	return b.readEnv().List(ctx, "", memory)
 }
 func (b Envs) Hosts() ([]preview.HostInfo, error) { return b.env().Hosts() }
 func (b Envs) Status(ctx context.Context, id string) (*preview.Status, error) {
-	return b.env().Status(ctx, id)
+	return b.readEnv().Status(ctx, id)
 }
 func (b Envs) Logs(ctx context.Context, id, service string, tail int) (string, error) {
 	var out bytes.Buffer
@@ -56,7 +89,7 @@ func (b Envs) Down(ctx context.Context, id string, volumes bool, token string) (
 	return b.env().Down(ctx, id, preview.DownOptions{Volumes: volumes, Token: token, MCP: true, TwoStep: true})
 }
 func (b Envs) Routes(ctx context.Context) ([]preview.RuleRow, error) {
-	return b.env().RouteList(ctx, "")
+	return b.readEnv().RouteList(ctx, "")
 }
 func (b Envs) Route(ctx context.Context, o preview.RouteOptions) (*preview.RouteResult, error) {
 	return b.env().Route(ctx, o)

@@ -33,6 +33,9 @@ type Env struct {
 	// WakePort is the API service's port, when it is the caller; others
 	// read it from api.json.
 	WakePort int
+	// Cache, when set, answers the reads (List, Status, RouteList,
+	// SharedServices) from memory (cache.go). Actions never use it.
+	Cache *Cache
 }
 
 // NewEnv reads ALM_PLUGIN_HOME.

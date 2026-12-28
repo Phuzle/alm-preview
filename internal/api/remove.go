@@ -135,6 +135,7 @@ func (s *Server) shared(w http.ResponseWriter, r *http.Request) {
 		fail(w, statusOf(err), err)
 		return
 	}
+	s.ageHeader(w)
 	reply(w, rows)
 }
 

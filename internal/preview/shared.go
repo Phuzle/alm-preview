@@ -64,7 +64,7 @@ func (e *Env) SharedServices(ctx context.Context) ([]SharedService, error) {
 		if len(names) == 0 {
 			continue
 		}
-		cs, derr := dock.Containers(ctx, p.ComposeProject)
+		cs, derr := e.containersOf(ctx, p.ComposeProject)
 		provState := NotKnown
 		if derr == nil {
 			provState = stateWord(p, cs)
@@ -96,7 +96,7 @@ func (e *Env) SharedServices(ctx context.Context) ([]SharedService, error) {
 				u := SharedUser{ID: a.Consumer, Service: a.Service, Stub: a.Stub, HookError: a.HookError, State: NotKnown}
 				if c := st.Previews[a.Consumer]; c != nil {
 					if derr == nil {
-						if ccs, err := dock.Containers(ctx, c.ComposeProject); err == nil {
+						if ccs, err := e.containersOf(ctx, c.ComposeProject); err == nil {
 							u.State = stateWord(c, ccs)
 						}
 					}
