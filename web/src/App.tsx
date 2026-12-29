@@ -30,7 +30,7 @@ function Page() {
   useEffect(() => {
     document.title =
       (route.page === "preview"
-        ? `${route.project}/${route.slug}${route.tab === "overview" ? "" : ` · ${route.tab}`}`
+        ? `${route.project}/${route.slug}${route.tab === "services" ? "" : ` · ${route.tab}`}`
         : route.page === "remove"
           ? `Remove ${route.project}/${route.slug}`
           : parts

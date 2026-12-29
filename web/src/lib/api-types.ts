@@ -45,6 +45,12 @@ export interface GroupCheck {
   extra?: string[]
 }
 
+export interface HookInfo {
+  name: string
+  run: string
+  ran?: string
+}
+
 export interface HostInfo {
   host: string
   id: string
@@ -236,6 +242,8 @@ export interface Status {
   current_url?: string
   services: ServiceStatus[] | null
   other_containers?: string[]
+  network_only?: ServiceStatus[]
+  hooks?: HookInfo[]
   volumes?: string[]
   updated: string
   shares?: Record<string, Share>

@@ -3,8 +3,11 @@ import { match } from "./routes"
 
 test("routes", () => {
   expect(match("/")).toEqual({ page: "previews" })
-  expect(match("/p/shop/checkout")).toEqual({ page: "preview", project: "shop", slug: "checkout", tab: "overview" })
+  expect(match("/p/shop/checkout")).toEqual({ page: "preview", project: "shop", slug: "checkout", tab: "services" })
   expect(match("/p/shop/checkout/logs")).toEqual({ page: "preview", project: "shop", slug: "checkout", tab: "logs" })
+  expect(match("/p/shop/checkout/data")).toMatchObject({ tab: "data" })
+  expect(match("/p/shop/checkout/hooks")).toMatchObject({ tab: "hooks" })
+  expect(match("/p/shop/checkout/services")).toMatchObject({ tab: "services" })
   expect(match("/p/shop/checkout/nope").page).toBe("notfound")
   expect(match("/p/shop/checkout/remove")).toEqual({ page: "remove", project: "shop", slug: "checkout" })
   expect(match("/settings")).toEqual({ page: "settings" })
