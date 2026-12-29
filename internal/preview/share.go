@@ -370,6 +370,9 @@ func (e *Env) ShareList(ctx context.Context, project string) ([]ShareRow, error)
 				continue
 			}
 			r := ShareRow{Provider: p.ID, Service: n, URL: naming.URL(s.Host), Alias: p.Joined[s.ComposeService], Consumers: []state.Attachment{}}
+			if !s.Addressed() {
+				r.URL = ""
+			}
 			r.State = p.Status
 			if cs, err := dock.Containers(ctx, p.ComposeProject); err == nil {
 				if c, ok := dock.ByService(cs)[s.ComposeService]; ok {

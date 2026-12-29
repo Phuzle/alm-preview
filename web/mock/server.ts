@@ -22,6 +22,9 @@ interface Svc {
   health?: string
   public?: boolean
   internal?: boolean
+  // A manifest service that doesn't speak HTTP (a database on 5432): its
+  // link exists, but the API sends no address for it (T-07).
+  tcp?: number
 }
 interface Pv {
   id: string
@@ -70,6 +73,7 @@ const previews: Pv[] = [
     services: [
       { name: "web", state: "running", public: true },
       { name: "api", state: "running" },
+      { name: "pg", state: "running", health: "healthy", tcp: 5432 },
     ],
   },
   {
@@ -146,6 +150,7 @@ const shares: Sh[] = [
   },
   { provider: "sso/main", service: "vault", users: [{ id: "shop/checkout", service: "vault", stub: "forwarder" }] },
   { provider: "shop/main", service: "api", users: [{ id: "shop/checkout", service: "api", stub: "forwarder" }], wired: ["docs-site/main"] },
+  { provider: "shop/main", service: "pg", users: [{ id: "shop/checkout", service: "pg", stub: "forwarder" }] },
   { provider: "shop/search-v2", service: "api", users: [] },
   { provider: "mail/main", service: "mailpit", users: [] },
 ]
@@ -437,11 +442,16 @@ const routes: Rule[] = [
 
 const slug = (p: Pv) => p.id.split("/")[1]
 const project = (p: Pv) => p.id.split("/")[0]
+/** The port a provider's shared service listens on, and whether it speaks HTTP. */
+function portOf(provider: string, service: string): { port: number; http: boolean } {
+  const tcp = previews.find((x) => x.id === provider)?.services.find((v) => v.name === service)?.tcp
+  return tcp ? { port: tcp, http: false } : { port: 8080, http: true }
+}
 const host = (p: Pv, s: Svc) => (s.public ? `${slug(p)}.${project(p)}.localhost` : `${s.name}.${slug(p)}.${project(p)}.localhost`)
 
 function row(p: Pv) {
   const urls: Record<string, string> = {}
-  for (const s of p.services) if (!s.internal) urls[s.name] = `https://${host(p, s)}`
+  for (const s of p.services) if (!s.internal && !s.tcp) urls[s.name] = `https://${host(p, s)}`
   return {
     id: p.id,
     project: project(p),
@@ -482,7 +492,7 @@ function status(p: Pv) {
           provider: sh.provider,
           provider_service: sh.service,
           alias: `${sh.service}.${sh.provider.replace("/", "-")}`,
-          port: 8080,
+          port: portOf(sh.provider, sh.service).port,
           host: prov ? host(prov, { name: sh.service, state: "running" }) : "",
           stub: u.stub,
           attached: u.hook_error ? undefined : ago(3_600_000),
@@ -500,7 +510,7 @@ function status(p: Pv) {
         provider: p.id,
         provider_service: sh.service,
         alias: `${sh.service}.${p.id.replace("/", "-")}`,
-        port: 8080,
+        port: portOf(p.id, sh.service).port,
         host: host(p, { name: sh.service, state: "running" }),
         stub: u.stub,
         attached: u.hook_error ? undefined : ago(3_600_000),
@@ -513,7 +523,8 @@ function status(p: Pv) {
     state: s.state,
     health: s.health,
     host_port: s.state === "running" ? `127.0.0.1:${52000 + s.name.length * 7}` : undefined,
-    url: `https://${host(p, s)}`,
+    url: s.tcp ? "" : `https://${host(p, s)}`,
+    network: s.tcp ? `${s.name}:${s.tcp}` : undefined,
     link: p.state.startsWith("sleeping") ? "down" : "up",
     public: s.public,
   })
@@ -525,7 +536,8 @@ function status(p: Pv) {
       container: `${name}-${u.service}-1`,
       state: "running",
       health: "healthy",
-      url: `https://${shareMap[u.service].host}`,
+      url: portOf(sh.provider, sh.service).http ? `https://${shareMap[u.service].host}` : "",
+      network: portOf(sh.provider, sh.service).http ? undefined : `${shareMap[u.service].alias}:${shareMap[u.service].port}`,
       link: `shared from ${sh.provider}`,
     }))
   return {
@@ -585,6 +597,7 @@ type HostRow = {
   current?: boolean
   shared?: boolean
   fixed?: boolean
+  no_http?: boolean
 }
 
 function hostRows(): HostRow[] {
@@ -595,7 +608,7 @@ function hostRows(): HostRow[] {
         // sso's manifest gives keycloak a fixed address (host: keycloak).
         p.id === "sso/main" && s.name === "keycloak"
           ? { host: "keycloak.sso.localhost", id: p.id, project: "sso", slug: "main", service: s.name, fixed: true }
-          : { host: host(p, s), id: p.id, project: project(p), slug: slug(p), service: s.name, public: s.public },
+          : { host: host(p, s), id: p.id, project: project(p), slug: slug(p), service: s.name, public: s.public, no_http: s.tcp ? true : undefined },
       ),
   )
   for (const p of previews.filter((x) => x.current))
@@ -1077,8 +1090,9 @@ function sharedRows() {
       return {
         provider: sh.provider,
         service: sh.service,
-        url: `https://${host(p, svc)}`,
+        url: svc.tcp ? "" : `https://${host(p, svc)}`,
         alias: `${sh.service}.${sh.provider.replace("/", "-")}`,
+        port: portOf(sh.provider, sh.service).port,
         state: unknown ? "not known" : asleep ? "exited" : svc.state === "running" ? `running${svc.health ? `, ${svc.health}` : ""}` : svc.state,
         provider_state: unknown ? "not known" : p.state,
         asleep,

@@ -1,7 +1,7 @@
 import { ExternalLink, RotateCw, ScrollText } from "lucide-react"
 import { useState } from "react"
 import { DataTable, RowHead, RowLink, Td, Th, Tr } from "@/components/app/data-table"
-import { Facts, IconButton, PageHeader, Pill, StatePill, type Fact } from "@/components/app/parts"
+import { Address, Facts, IconButton, PageHeader, Pill, StatePill, type Fact } from "@/components/app/parts"
 import { Link } from "@/components/app/router"
 import { SharedButtons, SharedConfirm } from "@/components/app/shared-actions"
 import { Skeleton } from "@/components/ui/skeleton"
@@ -79,13 +79,8 @@ export default function SharedServicePage({ provider, service }: { provider: str
     {
       label: "Address",
       mono: true,
-      value: s.url ? (
-        <a href={s.url} target="_blank" rel="noreferrer noopener" className="link">
-          {s.url.replace(/^https?:\/\//, "")}
-        </a>
-      ) : (
-        <span className="font-sans text-muted-foreground">network only</span>
-      ),
+      // The network name is a fact of its own, just after.
+      value: <Address url={s.url} />,
     },
     {
       label: "Provided by",
@@ -95,7 +90,7 @@ export default function SharedServicePage({ provider, service }: { provider: str
         </Link>
       ),
     },
-    { label: "Network name", mono: true, value: s.alias || "—" },
+    { label: "Network name", mono: true, value: s.alias ? (s.port ? `${s.alias}:${s.port}` : s.alias) : "—" },
     {
       label: "on_attach",
       value:
@@ -247,13 +242,7 @@ export default function SharedServicePage({ provider, service }: { provider: str
                     <StatePill state={sharedState(o)} />
                   </Td>
                   <Td mono>
-                    {o.url ? (
-                      <a href={o.url} target="_blank" rel="noreferrer noopener" className="link block truncate">
-                        {o.url.replace(/^https?:\/\//, "")}
-                      </a>
-                    ) : (
-                      <span className="font-sans text-muted-foreground">network only</span>
-                    )}
+                    <Address url={o.url} network={o.alias ? `${o.alias}:${o.port}` : undefined} block />
                   </Td>
                 </Tr>
               )

@@ -73,6 +73,7 @@ export interface HostInfo {
   current?: boolean
   shared?: boolean
   fixed?: boolean
+  no_http?: boolean
 }
 
 export interface Item {
@@ -209,6 +210,7 @@ export interface ServiceStatus {
   url: string
   link: string
   public?: boolean
+  network?: string
 }
 
 export interface SessionInfo {
@@ -240,6 +242,7 @@ export interface SharedService {
   service: string
   url: string
   alias: string
+  port: number
   state: string
   provider_state: string
   asleep: boolean

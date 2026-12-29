@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/phuzle/alm-preview/internal/alm"
+	"github.com/phuzle/alm-preview/internal/naming"
 	"github.com/phuzle/alm-preview/internal/store"
 )
 
@@ -23,8 +24,14 @@ type Service struct {
 	Container      string `json:"container,omitempty"` // container name, once known
 	Host           string `json:"host"`
 	Public         bool   `json:"public,omitempty"`
-	Shareable      bool   `json:"shareable,omitempty"` // other previews may use it
+	Shareable      bool   `json:"shareable,omitempty"`  // other previews may use it
+	HTTPCheck      bool   `json:"http_check,omitempty"` // its manifest sets http_check: it speaks HTTP
 }
+
+// Addressed says whether the service's address is worth showing: it speaks
+// HTTP (naming.SpeaksHTTP). A database's link exists, but nothing a browser
+// can open answers there.
+func (s Service) Addressed() bool { return naming.SpeaksHTTP(s.ContainerPort, s.HTTPCheck) }
 
 // Preview is one preview.
 type Preview struct {

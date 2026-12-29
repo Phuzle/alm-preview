@@ -38,8 +38,9 @@ type SharedUser struct {
 type SharedService struct {
 	Provider      string       `json:"provider"`       // the providing preview
 	Service       string       `json:"service"`        // its service
-	URL           string       `json:"url"`            // its public address
+	URL           string       `json:"url"`            // its address; "" when it doesn't speak HTTP
 	Alias         string       `json:"alias"`          // its name on the shared network
+	Port          int          `json:"port"`           // its container port, there
 	State         string       `json:"state"`          // the service's container: running, running, healthy… or "not known"
 	ProviderState string       `json:"provider_state"` // the provider preview's state word
 	Asleep        bool         `json:"asleep"`
@@ -78,8 +79,11 @@ func (e *Env) SharedServices(ctx context.Context) ([]SharedService, error) {
 		wired := wiredTo(st, p.ID)
 		for _, n := range names {
 			s := p.Services[n]
-			r := SharedService{Provider: p.ID, Service: n, URL: naming.URL(s.Host), Alias: p.Joined[s.ComposeService],
+			r := SharedService{Provider: p.ID, Service: n, URL: naming.URL(s.Host), Alias: p.Joined[s.ComposeService], Port: s.ContainerPort,
 				ProviderState: provState, Asleep: p.Status == Sleeping, Users: []SharedUser{}, Wired: wired, Breaks: []string{}}
+			if !s.Addressed() {
+				r.URL = ""
+			}
 			switch {
 			case derr != nil:
 				r.State = NotKnown

@@ -20,6 +20,10 @@ type HostInfo struct {
 	// Fixed: a fixed address, the same whichever preview holds it: the
 	// project's (Current), or a service's host: in its manifest.
 	Fixed bool `json:"fixed,omitempty"`
+	// NoHTTP: the service doesn't speak HTTP, so nothing a browser can open
+	// answers here (state.Service.Addressed). Still listed, so the extension
+	// knows the host.
+	NoHTTP bool `json:"no_http,omitempty"`
 }
 
 // Hosts lists every hostname state knows, with the preview behind it. A
@@ -40,7 +44,7 @@ func (e *Env) Hosts() ([]HostInfo, error) {
 			}
 			s := p.Services[n]
 			fixed := s.Host != naming.Host(p.Project, p.Slug, n, s.Public)
-			out = append(out, HostInfo{Host: s.Host, ID: p.ID, Project: p.Project, Slug: p.Slug, Service: n, Public: s.Public, Fixed: fixed})
+			out = append(out, HostInfo{Host: s.Host, ID: p.ID, Project: p.Project, Slug: p.Slug, Service: n, Public: s.Public, Fixed: fixed, NoHTTP: !s.Addressed()})
 		}
 	}
 	for name, pr := range st.Projects {

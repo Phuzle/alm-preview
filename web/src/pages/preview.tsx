@@ -2,7 +2,7 @@ import { ExternalLink, Moon, Play, RotateCcw, ScrollText, Square, Sun, Trash2 } 
 import { useMemo, useState } from "react"
 import { toast } from "sonner"
 import { DataTable, RowHead, RowLink, Td, Th, Tr } from "@/components/app/data-table"
-import { Facts, IconButton, PageHeader, Panel, RefPill, Section, StatePill, Tag, type Fact } from "@/components/app/parts"
+import { Address, Facts, IconButton, PageHeader, Panel, RefPill, Section, StatePill, Tag, type Fact } from "@/components/app/parts"
 import { Link } from "@/components/app/router"
 import {
   AlertDialog,
@@ -114,13 +114,7 @@ function ServicesTab({ st, unknown }: { st: Status; unknown: boolean }) {
                   )}
                 </Td>
                 <Td mono>
-                  {s.url ? (
-                    <a href={s.url} target="_blank" rel="noreferrer noopener" className="link block truncate">
-                      {s.url.replace(/^https?:\/\//, "")}
-                    </a>
-                  ) : (
-                    <span className="font-sans text-muted-foreground">network only</span>
-                  )}
+                  <Address url={s.url} network={s.network} block />
                 </Td>
                 <Td>
                   <StatePill state={unknown ? "" : healthOf(s)} />

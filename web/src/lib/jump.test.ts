@@ -21,6 +21,8 @@ const snap: Snapshot = {
     { host: "checkout.shop.localhost", id: "shop/checkout", project: "shop", slug: "checkout", service: "web" },
     { host: "checkout.shop.localhost", id: "shop/checkout", project: "shop", slug: "checkout", service: "web" },
     { host: "kc.sso.localhost", id: "sso/main", project: "sso", slug: "main", service: "keycloak", shared: true },
+    // A database: nothing a browser can open answers, so it isn't offered.
+    { host: "db.checkout.shop.localhost", id: "shop/checkout", project: "shop", slug: "checkout", service: "db", no_http: true },
   ],
   routes: null,
 }

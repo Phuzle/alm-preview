@@ -91,6 +91,9 @@ func (e *Env) List(ctx context.Context, project string, memory bool) ([]Row, err
 		}
 		r.Current = st.Projects[p.Project] != nil && st.Projects[p.Project].Current == p.ID
 		for _, n := range p.ServiceNames() {
+			if !p.Services[n].Addressed() {
+				continue // nothing a browser can open
+			}
 			r.URLs[n] = naming.URL(p.Services[n].Host)
 			if p.Services[n].Public {
 				r.URL = r.URLs[n]
@@ -245,9 +248,12 @@ type ServiceStatus struct {
 	State     string `json:"state"`
 	Health    string `json:"health,omitempty"`
 	HostPort  string `json:"host_port,omitempty"`
-	URL       string `json:"url"`
+	URL       string `json:"url"`  // "" when it doesn't speak HTTP (state.Service.Addressed)
 	Link      string `json:"link"` // up, down, missing (from alm proxy ls)
 	Public    bool   `json:"public,omitempty"`
+	// Network is its name and port on Docker's network, for a service with
+	// no address: db:5432, or a shared one's alias.
+	Network string `json:"network,omitempty"`
 }
 
 // Status is `pv status`.
@@ -342,6 +348,9 @@ func (e *Env) Status(ctx context.Context, key string) (*Status, error) {
 	for _, n := range p.ServiceNames() {
 		svc := p.Services[n]
 		ss := ServiceStatus{Name: n, URL: naming.URL(svc.Host), State: "missing", Link: "missing", Public: svc.Public}
+		if !svc.Addressed() {
+			ss.URL, ss.Network = "", fmt.Sprintf("%s:%d", svc.ComposeService, svc.ContainerPort)
+		}
 		if c, ok := by[svc.ComposeService]; ok {
 			used[c.Service] = true
 			ss.Container, ss.State, ss.Health = c.Name, c.State, c.Health
@@ -351,7 +360,10 @@ func (e *Env) Status(ctx context.Context, key string) (*Status, error) {
 		}
 		if sh, shared := p.Shares[n]; shared {
 			ss.Link = "shared from " + sh.Provider
-			ss.URL = naming.URL(sh.Host)
+			ss.URL, ss.Network = naming.URL(sh.Host), ""
+			if !sharedAddressed(st, sh) {
+				ss.URL, ss.Network = "", fmt.Sprintf("%s:%d", sh.Alias, sh.Port)
+			}
 			if r, ok := routes[sh.Host]; ok && r.Status != "" {
 				ss.Link += " (" + r.Status + ")"
 			}
@@ -612,4 +624,15 @@ func (e *Env) stopStart(ctx context.Context, key, verb, status string) (string, 
 		msg += e.relink(ctx, p)
 	}
 	return msg, err
+}
+
+// sharedAddressed says whether a share's provider service speaks HTTP, by
+// the provider's own record, or by the share's port when the provider is gone.
+func sharedAddressed(st *state.State, sh *state.Share) bool {
+	if p := st.Previews[sh.Provider]; p != nil {
+		if ps, ok := p.Services[sh.ProviderService]; ok {
+			return ps.Addressed()
+		}
+	}
+	return naming.SpeaksHTTP(sh.Port, false)
 }

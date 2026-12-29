@@ -199,3 +199,24 @@ export function Middle({ text, max = 32, className }: { text: string; max?: numb
     </span>
   )
 }
+
+/** A service's address as a link; one that doesn't speak HTTP has none:
+ * "network only" and its name on Docker's network (db:5432). */
+export function Address({ url, network, block }: { url?: string; network?: string; block?: boolean }) {
+  if (url)
+    return (
+      <a href={url} target="_blank" rel="noreferrer noopener" className={cn("link truncate", block && "block")}>
+        {url.replace(/^https?:\/\//, "")}
+      </a>
+    )
+  return (
+    <span className={cn("min-w-0 items-baseline gap-2", block ? "flex" : "inline-flex")}>
+      <span className="font-sans whitespace-nowrap text-muted-foreground">network only</span>
+      {network && (
+        <span className="truncate font-mono text-[12.5px] text-muted-foreground/80" title="Its name on Docker's network">
+          {network}
+        </span>
+      )}
+    </span>
+  )
+}
