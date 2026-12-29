@@ -267,11 +267,12 @@ type Status struct {
 	// over the preview's own network only.
 	NetworkOnly []ServiceStatus `json:"network_only,omitempty"`
 	// Hooks are the manifest's hooks, with when on_create last ran to the
-	// end. on_attach and on_detach runs are per consumer (Consumers,
-	// Shares); on_purge keeps no record.
-	Hooks   []HookInfo `json:"hooks,omitempty"`
-	Volumes []string   `json:"volumes,omitempty"`
-	Updated time.Time  `json:"updated"`
+	// end. HookRuns are their last runs, newest last (on_attach and
+	// on_detach for each consumer of its services).
+	Hooks    []HookInfo      `json:"hooks,omitempty"`
+	HookRuns []state.HookRun `json:"hook_runs,omitempty"`
+	Volumes  []string        `json:"volumes,omitempty"`
+	Updated  time.Time       `json:"updated"`
 
 	Shares    map[string]*state.Share      `json:"shares,omitempty"`    // services it takes from other previews
 	Consumers []state.Attachment           `json:"consumers,omitempty"` // previews using its services
@@ -368,7 +369,7 @@ func (e *Env) Status(ctx context.Context, key string) (*Status, error) {
 			s.NetworkOnly = append(s.NetworkOnly, ServiceStatus{Name: c.Service, Container: c.Name, State: c.State, Health: c.Health, Link: "network only"})
 		}
 	}
-	s.Hooks = hooksOf(p)
+	s.Hooks, s.HookRuns = hooksOf(p), p.HookRuns
 	s.Shares, s.Wires, s.Consumers = p.Shares, p.Wires, st.Consumers(p.ID)
 	s.Groups, s.Rules = e.checkGroups(ctx, st, p)
 	return s, nil

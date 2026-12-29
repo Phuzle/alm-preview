@@ -5,7 +5,6 @@ import (
 	"errors"
 	"fmt"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"sort"
 	"strings"
@@ -225,26 +224,11 @@ func (e *Env) runHook(ctx context.Context, hook string, provider, consumer *stat
 	if cmdline == "" {
 		return nil
 	}
-	ctx, cancel := context.WithTimeout(ctx, HookTimeout)
-	defer cancel()
 	e.printf("%s: %s's %s for %s\n", hook, provider.ID, sh.ProviderService, consumer.ID)
-	cmd := exec.CommandContext(ctx, "sh", "-c", cmdline)
-	cmd.Dir = provider.Dir
-	cmd.Env = append(os.Environ(), HookEnv(hook, provider, consumer, service, sh, almCA())...)
-	var tail strings.Builder
-	cmd.Stdout = e.out()
-	cmd.Stderr = &teeTail{w: e.out(), b: &tail}
-	if err := cmd.Run(); err != nil {
-		msg := strings.TrimSpace(tail.String())
-		if len(msg) > 400 {
-			msg = "…" + msg[len(msg)-400:]
-		}
-		if msg != "" {
-			return fmt.Errorf("%s of %s failed: %v: %s", hook, provider.ID, err, msg)
-		}
-		return fmt.Errorf("%s of %s failed: %v", hook, provider.ID, err)
-	}
-	return nil
+	run, err := e.execHook(ctx, hook, provider.ID, cmdline, provider.Dir, HookEnv(hook, provider, consumer, service, sh, almCA()))
+	run.For, run.Service = consumer.ID, sh.ProviderService
+	e.recordHookRun(provider.ID, run)
+	return err
 }
 
 type teeTail struct {
