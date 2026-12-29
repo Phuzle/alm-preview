@@ -27,7 +27,14 @@ type Row struct {
 	URL     string            `json:"url,omitempty"` // the public service's
 	Memory  string            `json:"memory,omitempty"`
 	Missing bool              `json:"folder_missing,omitempty"`
-	Updated time.Time         `json:"updated,omitzero"` // last up, stop, sleep or wake
+	// ServicesUp of ServicesTotal compose services run (one-shot jobs that
+	// finished left out while others run).
+	ServicesUp    int `json:"services_up"`
+	ServicesTotal int `json:"services_total"`
+	// Trouble says what is wrong when the preview fails ("api exited 1 ·
+	// 3 min ago"), else "".
+	Trouble string    `json:"trouble,omitempty"`
+	Updated time.Time `json:"updated,omitzero"` // last up, stop, sleep or wake
 }
 
 // Active tells whether a plain ls shows the row: everything but stopped,
@@ -76,6 +83,10 @@ func (e *Env) List(ctx context.Context, project string, memory bool) ([]Row, err
 			r.Branch, r.Commit = e.gitInfo(p.Dir)
 		}
 		r.State = stateWord(p, containersOf[p.ID])
+		r.ServicesUp, r.ServicesTotal = countServices(containersOf[p.ID])
+		if failing(r.State) {
+			r.Trouble = trouble(containersOf[p.ID])
+		}
 		r.Current = st.Projects[p.Project] != nil && st.Projects[p.Project].Current == p.ID
 		for _, n := range p.ServiceNames() {
 			r.URLs[n] = naming.URL(p.Services[n].Host)
@@ -89,6 +100,88 @@ func (e *Env) List(ctx context.Context, project string, memory bool) ([]Row, err
 		rows = append(rows, r)
 	}
 	return rows, nil
+}
+
+// countServices: running containers, and all of them but finished
+// one-shot jobs while something runs (like summarise).
+func countServices(cs []dock.Container) (up, total int) {
+	finished := 0
+	for _, c := range cs {
+		if c.State == "running" {
+			up++
+		}
+		if c.Finished() {
+			finished++
+		}
+	}
+	if up > 0 {
+		return up, len(cs) - finished
+	}
+	return 0, len(cs)
+}
+
+// failing tells whether a state word means something is wrong.
+func failing(word string) bool {
+	for _, w := range []string{"failed", "unhealthy", "partial"} {
+		if strings.HasPrefix(word, w) {
+			return true
+		}
+	}
+	return false
+}
+
+// trouble names the first container that is wrong and how: "api
+// unhealthy", "api exited 1 · 3 min ago", "api restarting".
+func trouble(cs []dock.Container) string {
+	for _, c := range cs {
+		if c.Health == "unhealthy" {
+			return c.Service + " unhealthy"
+		}
+	}
+	for _, c := range cs {
+		switch {
+		case c.State == "exited" && !c.Done:
+			s := c.Service + " exited"
+			if code := exitCodeText(c.Status); code != "" {
+				s += " " + code
+			}
+			if ago := agoText(c.Status); ago != "" {
+				s += " · " + ago
+			}
+			return s
+		case c.State == "restarting", c.State == "dead", c.State == "created":
+			return c.Service + " " + c.State
+		}
+	}
+	return ""
+}
+
+// exitCodeText reads "1" from "Exited (1) 3 minutes ago".
+func exitCodeText(status string) string {
+	_, rest, ok := strings.Cut(status, "(")
+	if !ok {
+		return ""
+	}
+	code, _, ok := strings.Cut(rest, ")")
+	if !ok {
+		return ""
+	}
+	return code
+}
+
+// agoText shortens docker's "3 minutes ago" to "3 min ago".
+func agoText(status string) string {
+	_, rest, ok := strings.Cut(status, ") ")
+	if !ok || !strings.HasSuffix(rest, " ago") {
+		return ""
+	}
+	if strings.HasPrefix(rest, "Less than a second") {
+		return "just now"
+	}
+	rest = strings.NewReplacer("About an ", "1 ", "About a ", "1 ").Replace(rest)
+	r := strings.NewReplacer(" seconds", " s", " second", " s", " minutes", " min", " minute", " min",
+		" hours", " h", " hour", " h", " days", " d", " day", " d", " weeks", " wk", " week", " wk", " months", " mo", " month", " mo")
+	return r.Replace(rest)
 }
 
 func stateWord(p *state.Preview, cs []dock.Container) string {

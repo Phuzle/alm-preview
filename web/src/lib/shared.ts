@@ -59,3 +59,18 @@ export function confirmText(s: SharedService, a: SharedAction): { title: string;
       return { title: `Wake ${s.provider}?`, body: `This starts all of ${s.provider} and waits until it answers. ${who}`, button: `Wake ${s.provider}` }
   }
 }
+
+/** For the previews table: which providers each preview uses (sorted, each
+ * once) and how many shared services each provider offers. */
+export function sharing(list: SharedService[] | null | undefined): { uses: Map<string, string[]>; provides: Map<string, number> } {
+  const uses = new Map<string, Set<string>>()
+  const provides = new Map<string, number>()
+  for (const s of list ?? []) {
+    provides.set(s.provider, (provides.get(s.provider) ?? 0) + 1)
+    for (const u of s.users ?? []) {
+      if (!uses.has(u.id)) uses.set(u.id, new Set())
+      uses.get(u.id)!.add(s.provider)
+    }
+  }
+  return { uses: new Map([...uses].map(([k, v]) => [k, [...v].sort()])), provides }
+}

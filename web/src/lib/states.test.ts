@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test"
-import { classify, matchesFilter } from "./states"
+import { classify, matchesFilter, parseFilter } from "./states"
 
 test.each([
   ["running", "running", "Running"],
@@ -19,8 +19,16 @@ test.each([
   expect(l.word).toBe(word)
 })
 
+test("parseFilter", () => {
+  expect(parseFilter("broken")).toBe("broken")
+  expect(parseFilter("failing")).toBe("broken")
+  expect(parseFilter("stopped")).toBe("all")
+  expect(parseFilter(null)).toBe("all")
+})
+
 test("filters", () => {
   expect(matchesFilter("starting", "running")).toBe(true)
-  expect(matchesFilter("down", "stopped")).toBe(true)
+  expect(matchesFilter("failing", "broken")).toBe(true)
+  expect(matchesFilter("stopped", "broken")).toBe(false)
   expect(matchesFilter("failing", "asleep")).toBe(false)
 })

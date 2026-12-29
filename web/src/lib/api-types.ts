@@ -122,6 +122,9 @@ export interface Row {
   url?: string
   memory?: string
   folder_missing?: boolean
+  services_up: number
+  services_total: number
+  trouble?: string
   updated?: string
 }
 

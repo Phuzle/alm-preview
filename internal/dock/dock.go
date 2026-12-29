@@ -58,6 +58,8 @@ type Container struct {
 	// Done: it exited with code 0, like a one-shot setup job (a database
 	// init) that ran to the end.
 	Done bool `json:"done,omitempty"`
+	// Status is docker's own line, like "Exited (1) 3 minutes ago".
+	Status string `json:"status,omitempty"`
 	// Ports maps a container port (tcp) to the 127.0.0.1 address it is
 	// published on. Only All fills it; nil means not read.
 	Ports map[int]string `json:"-"`
@@ -80,7 +82,10 @@ func Containers(ctx context.Context, project string) ([]Container, error) {
 			continue
 		}
 		c := Container{Name: f[0], Service: f[1], Number: f[2], State: f[3], Health: f[4]}
-		c.Done = len(f) > 5 && c.State == "exited" && exitCode(f[5]) == 0
+		if len(f) > 5 {
+			c.Status = f[5]
+		}
+		c.Done = c.Status != "" && c.State == "exited" && exitCode(c.Status) == 0
 		out = append(out, c)
 	}
 	sortContainers(out)
@@ -109,7 +114,7 @@ func parseAll(s string) map[string][]Container {
 		if len(f) < 7 || f[1] == "" {
 			continue
 		}
-		c := Container{Name: f[0], Service: f[2], Number: f[3], State: f[4], Health: f[5], Ports: map[int]string{}}
+		c := Container{Name: f[0], Service: f[2], Number: f[3], State: f[4], Health: f[5], Status: f[6], Ports: map[int]string{}}
 		c.Done = c.State == "exited" && exitCode(f[6]) == 0
 		if len(f) > 7 {
 			c.Ports = parsePorts(f[7])
