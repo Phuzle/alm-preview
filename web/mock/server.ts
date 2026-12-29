@@ -303,7 +303,56 @@ function activityList() {
 const streams = new Set<ServerResponse>()
 // The extension popup's stream (/api/events): a whole snapshot per change.
 const snapStreams = new Set<ServerResponse>()
-const routes: Record<string, unknown>[] = []
+type Rule = {
+  id: string
+  host: string
+  host_of: string
+  path?: string
+  header?: { name: string; value: string }
+  cookie?: { name: string; value: string }
+  target: string
+  target_service: string
+  added: string
+  project: string
+  live: boolean
+  waiting?: string
+}
+const routes: Rule[] = [
+  {
+    id: "r1",
+    host: "shop.localhost",
+    host_of: "current",
+    header: { name: "X-Preview", value: "search-v2" },
+    target: "shop/search-v2",
+    target_service: "web",
+    added: ago(86_400_000),
+    project: "shop",
+    live: true,
+  },
+  {
+    id: "r2",
+    host: "shop.localhost",
+    host_of: "current",
+    path: "/api/pay",
+    target: "shop/payments",
+    target_service: "api",
+    added: ago(7_200_000),
+    project: "shop",
+    live: true,
+  },
+  {
+    id: "r3",
+    host: "docs-site.localhost",
+    host_of: "current",
+    cookie: { name: "preview", value: "old" },
+    target: "docs-site/old",
+    target_service: "web",
+    added: ago(172_800_000),
+    project: "docs-site",
+    live: false,
+    waiting: "docs-site/old is stopped",
+  },
+]
 
 const slug = (p: Pv) => p.id.split("/")[1]
 const project = (p: Pv) => p.id.split("/")[0]
@@ -444,12 +493,113 @@ function stale(kind: string, paths: string[]) {
   if (kind === "previews") for (const s of snapStreams) s.write(`event: snapshot\ndata: ${JSON.stringify(snapshot())}\n\n`)
 }
 
-function snapshot() {
-  const hosts = previews.flatMap((p) =>
-    p.services.filter((s) => !s.internal).map((s) => ({ host: host(p, s), id: p.id, project: project(p), slug: slug(p), service: s.name, public: s.public })),
+type HostRow = {
+  host: string
+  id: string
+  project: string
+  slug: string
+  service: string
+  public?: boolean
+  current?: boolean
+  shared?: boolean
+  fixed?: boolean
+}
+
+function hostRows(): HostRow[] {
+  const hosts: HostRow[] = previews.flatMap((p) =>
+    p.services
+      .filter((s) => !s.internal)
+      .map((s) =>
+        // sso's manifest gives keycloak a fixed address (host: keycloak).
+        p.id === "sso/main" && s.name === "keycloak"
+          ? { host: "keycloak.sso.localhost", id: p.id, project: "sso", slug: "main", service: s.name, fixed: true }
+          : { host: host(p, s), id: p.id, project: project(p), slug: slug(p), service: s.name, public: s.public },
+      ),
   )
-  hosts.push({ host: "api.main.shop.localhost", id: "shop/main", project: "shop", slug: "main", service: "api", public: undefined, shared: true } as never)
+  for (const p of previews.filter((x) => x.current))
+    hosts.push({ host: `${project(p)}.localhost`, id: p.id, project: project(p), slug: slug(p), service: "web", public: true, current: true, fixed: true })
+  if (previews.some((x) => x.id === "docs-site/main") && !previews.some((x) => x.current && project(x) === "docs-site"))
+    hosts.push({
+      host: "docs-site.localhost",
+      id: "docs-site/main",
+      project: "docs-site",
+      slug: "main",
+      service: "web",
+      public: true,
+      current: true,
+      fixed: true,
+    })
+  return hosts.sort((a, b) => a.host.localeCompare(b.host))
+}
+
+function snapshot() {
+  const hosts: HostRow[] = hostRows()
+  hosts.push({ host: "api.main.shop.localhost", id: "shop/main", project: "shop", slug: "main", service: "api", shared: true })
   return { previews: previews.map(row), hosts, routes }
+}
+
+// The Routing page's lookup, in the order alm's proxy picks a rule: the
+// longest path, then a header, then a cookie (preview's resolve.go).
+function resolve(raw: string, headerArgs: string[]) {
+  let u: URL
+  try {
+    if (!raw.trim()) throw new Error()
+    u = new URL(raw.includes("://") ? raw.trim() : `https://${raw.trim()}`)
+  } catch {
+    return { error: `${JSON.stringify(raw)}: not an address` }
+  }
+  const hostname = u.hostname.toLowerCase()
+  const path = u.pathname || "/"
+  const headers = headerArgs.map((h) => h.split(/:\s*/)).map(([n, v]) => [n.toLowerCase(), v ?? ""])
+  const owner = hostRows().find((h) => h.host === hostname)
+  const rules = routes.filter((r) => r.host === hostname && r.live)
+  if (!owner && rules.length === 0) return { host: hostname, path, link: false, skipped: [], why: `alm's proxy has no link for ${hostname}` }
+  const under = (r: Rule) => !r.path || path === r.path || path.startsWith(r.path + "/")
+  const hasHeader = (r: Rule) => !r.header || headers.some(([n, v]) => n === r.header!.name.toLowerCase() && v === r.header!.value)
+  const hasCookie = (r: Rule) => !r.cookie
+  const matches = (r: Rule) => under(r) && hasHeader(r) && hasCookie(r)
+  const rank = (r: Rule) => [(r.path ?? "").length, r.header ? 1 : 0, r.cookie ? 1 : 0]
+  let best: Rule | undefined
+  for (const r of rules.filter(matches)) {
+    const [a, b] = [rank(r), best && rank(best)]
+    if (!b || a[0] > b[0] || (a[0] === b[0] && (a[1] > b[1] || (a[1] === b[1] && a[2] > b[2])))) best = r
+  }
+  const view = (r: Rule, note = "") => ({ id: r.id, path: r.path, header: r.header, cookie: r.cookie, target: r.target, note: note || undefined })
+  const skipped = rules
+    .filter((r) => r !== best)
+    .map((r) =>
+      view(
+        r,
+        !under(r)
+          ? `only under ${r.path}`
+          : !hasHeader(r)
+            ? `needs the header ${r.header!.name}: ${r.header!.value}`
+            : !hasCookie(r)
+              ? `needs the cookie ${r.cookie!.name}=${r.cookie!.value}`
+              : "another rule comes first (longest path, then header, then cookie)",
+      ),
+    )
+  const id = best ? best.target : owner!.id
+  const service = best ? best.target_service : owner!.service
+  const p = previews.find((x) => x.id === id)
+  if (!p) return { host: hostname, path, link: true, rule: best && view(best), skipped, why: `its rule leads to ${id}, which no longer exists` }
+  const running = p.state.startsWith("running")
+  const container = `pv-${project(p)}-${slug(p)}-${service}-1`
+  return {
+    host: hostname,
+    path,
+    link: true,
+    rule: best && view(best),
+    skipped,
+    preview: p.id,
+    state: scenario === "docker-unknown" ? "not known" : p.state,
+    wakes: p.state.startsWith("sleeping") || undefined,
+    service,
+    container: scenario === "docker-unknown" ? undefined : container,
+    host_port: running && scenario !== "docker-unknown" ? `127.0.0.1:${41000 + ((container.length * 37) % 900)}` : undefined,
+    source: "docker",
+    target: `${container}:80`,
+  }
 }
 
 function readBody(req: IncomingMessage): Promise<string> {
@@ -628,6 +778,18 @@ async function handle(req: IncomingMessage, res: ServerResponse): Promise<boolea
     snapStreams.add(res)
     req.on("close", () => snapStreams.delete(res))
     return true
+  }
+  if (path === "/api/routes" && method === "GET") return (json(res, 200, routes), true)
+  if (path === "/api/routes/resolve" && method === "GET") {
+    const r = resolve(url.searchParams.get("url") ?? "", url.searchParams.getAll("header"))
+    return (json(res, "error" in r ? 400 : 200, r), true)
+  }
+  if (path === "/api/routes/remove" && method === "POST") {
+    const b = JSON.parse((await readBody(req)) || "{}") as { rules: string[] }
+    const removed = routes.filter((r) => b.rules.includes(r.id))
+    for (const r of removed) routes.splice(routes.indexOf(r), 1)
+    stale("previews", ["/api/previews", "/api/routes"])
+    return (json(res, 200, { removed }), true)
   }
   if (path === "/api/routes" && method === "POST") {
     const b = JSON.parse((await readBody(req)) || "{}") as { id: string; to: string; header: string; service?: string }

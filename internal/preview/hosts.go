@@ -1,6 +1,10 @@
 package preview
 
-import "sort"
+import (
+	"sort"
+
+	"github.com/phuzle/alm-preview/internal/naming"
+)
 
 // HostInfo says which preview a hostname shows: the extension's badge and
 // banner work it out from the tab's hostname.
@@ -13,6 +17,9 @@ type HostInfo struct {
 	Public  bool   `json:"public,omitempty"`
 	Current bool   `json:"current,omitempty"` // the project's fixed address
 	Shared  bool   `json:"shared,omitempty"`  // another preview's service, used by this one
+	// Fixed: a fixed address, the same whichever preview holds it: the
+	// project's (Current), or a service's host: in its manifest.
+	Fixed bool `json:"fixed,omitempty"`
 }
 
 // Hosts lists every hostname state knows, with the preview behind it. A
@@ -32,7 +39,8 @@ func (e *Env) Hosts() ([]HostInfo, error) {
 				continue
 			}
 			s := p.Services[n]
-			out = append(out, HostInfo{Host: s.Host, ID: p.ID, Project: p.Project, Slug: p.Slug, Service: n, Public: s.Public})
+			fixed := s.Host != naming.Host(p.Project, p.Slug, n, s.Public)
+			out = append(out, HostInfo{Host: s.Host, ID: p.ID, Project: p.Project, Slug: p.Slug, Service: n, Public: s.Public, Fixed: fixed})
 		}
 	}
 	for name, pr := range st.Projects {
@@ -43,7 +51,7 @@ func (e *Env) Hosts() ([]HostInfo, error) {
 		if p == nil {
 			continue
 		}
-		out = append(out, HostInfo{Host: pr.CurrentLink, ID: p.ID, Project: name, Slug: p.Slug, Service: p.PublicService(), Public: true, Current: true})
+		out = append(out, HostInfo{Host: pr.CurrentLink, ID: p.ID, Project: name, Slug: p.Slug, Service: p.PublicService(), Public: true, Current: true, Fixed: true})
 	}
 	sort.Slice(out, func(i, j int) bool { return out[i].Host < out[j].Host })
 	return out, nil

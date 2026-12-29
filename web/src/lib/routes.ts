@@ -7,6 +7,7 @@ export type Route =
   | { page: "remove"; project: string; slug: string }
   | { page: "shared" }
   | { page: "sharedService"; provider: string; service: string }
+  | { page: "routing" }
   | { page: "activity" }
   | { page: "settings" }
   | { page: "notfound" }
@@ -29,6 +30,7 @@ export function match(pathname: string): Route {
   if (parts.length === 0) return { page: "previews" }
   if (parts.length === 1) {
     if (parts[0] === "shared") return { page: "shared" }
+    if (parts[0] === "routing") return { page: "routing" }
     if (parts[0] === "activity") return { page: "activity" }
     if (parts[0] === "settings") return { page: "settings" }
   }

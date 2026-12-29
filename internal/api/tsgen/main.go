@@ -22,6 +22,7 @@ var roots = []any{
 	api.ActivityList{}, api.ActionResult{}, api.PairingInfo{}, api.PairCode{},
 	preview.Status{}, preview.Row{},
 	preview.RemovePlan{}, preview.SharedService{}, api.LongStarted{}, // W1c
+	preview.Resolved{}, // the Routing page
 }
 
 func main() {

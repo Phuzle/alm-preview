@@ -96,16 +96,31 @@ func TestCacheServesOldDataWhileItRefreshes(t *testing.T) {
 	if took := time.Since(start); took > 50*time.Millisecond {
 		t.Fatalf("a read of old data waited %s for the refresh", took)
 	}
-	close(f.release)
+	// While the refresh hangs, more reads get the old answer and start no
+	// other refresh. (Counted now: once it lands, the new entry is past the
+	// 1 ms TTL too, and the next read rightly refreshes again.)
 	deadline := time.Now().Add(time.Second)
+	for f.calls.Load() < 2 {
+		if time.Now().After(deadline) {
+			t.Fatal("the background refresh never started")
+		}
+		time.Sleep(time.Millisecond)
+	}
+	for range 5 {
+		if got := number(t, c, false); got != "1" {
+			t.Fatalf("during the refresh: got %q, want the old answer", got)
+		}
+	}
+	if n := f.calls.Load(); n != 2 {
+		t.Fatalf("docker ps ran %d times, want 2 (one refresh, however many reads)", n)
+	}
+	close(f.release)
+	deadline = time.Now().Add(time.Second)
 	for number(t, c, false) != "2" {
 		if time.Now().After(deadline) {
 			t.Fatal("the background refresh never landed")
 		}
 		time.Sleep(5 * time.Millisecond)
-	}
-	if n := f.calls.Load(); n != 2 {
-		t.Fatalf("docker ps ran %d times, want 2 (one refresh, however many reads)", n)
 	}
 }
 

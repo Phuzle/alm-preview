@@ -135,6 +135,7 @@ func (s *Server) Handler() http.Handler {
 	m.HandleFunc("GET /api/events", s.authed(s.stream))
 	m.HandleFunc("GET /api/app/events", s.authed(s.appStream))
 	s.routesW1c(m)
+	s.routesResolve(m)
 	api := s.guard(m)
 	app := http.HandlerFunc(s.serveApp)
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {

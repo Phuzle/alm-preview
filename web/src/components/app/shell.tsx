@@ -3,7 +3,7 @@
 // menu; under 640 px the sections move to a bottom tab bar. Content is
 // centred, at most 1180 px wide, over a soft indigo halo.
 
-import { Activity, Boxes, Keyboard, Monitor, Moon, MoreHorizontal, Plus, Search, Settings, Share2, Sun } from "lucide-react"
+import { Activity, Boxes, Keyboard, Monitor, Moon, MoreHorizontal, Plus, Search, Settings, Share2, Signpost, Sun } from "lucide-react"
 import { useEffect, useMemo, useState, type ReactNode } from "react"
 import {
   DropdownMenu,
@@ -42,6 +42,7 @@ interface SectionLink {
 const sections: SectionLink[] = [
   { key: "previews", to: "/", label: "Previews", icon: <Boxes /> },
   { key: "shared", to: "/shared", label: "Shared", icon: <Share2 /> },
+  { key: "routing", to: "/routing", label: "Routing", icon: <Signpost /> },
 ]
 
 function sectionOf(pathname: string): string | null {
