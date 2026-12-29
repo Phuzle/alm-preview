@@ -3,6 +3,7 @@ package preview
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"os"
 	"path/filepath"
 	"slices"
@@ -342,6 +343,23 @@ hooks:
 	c.ID = "shop/fails"
 	if warn := e.detach(ctx, c, c.Shares); len(warn) != 1 || !strings.Contains(warn[0], "on_detach") {
 		t.Errorf("failing hook: %v", warn)
+	}
+	// Each run that ran is kept on the provider (the untrusted one didn't run).
+	got, _ = e.store().Load()
+	runs := got.Previews["sso/main"].HookRuns
+	var seen []string
+	for _, r := range runs {
+		seen = append(seen, fmt.Sprintf("%s %s %s %d", r.Hook, r.For, r.Service, r.Exit))
+	}
+	want := []string{"on_attach shop/checkout keycloak 0", "on_attach shop/checkout keycloak 0", "on_detach shop/checkout keycloak 0", "on_detach shop/fails keycloak 1"}
+	if strings.Join(seen, "|") != strings.Join(want, "|") {
+		t.Errorf("hook runs:\n%s\nwant:\n%s", strings.Join(seen, "\n"), strings.Join(want, "\n"))
+	}
+	if last := runs[len(runs)-1]; last.Error != "exit status 1" || last.ID == "" || last.Started.IsZero() || last.ID == runs[0].ID {
+		t.Errorf("failed run: %+v", last)
+	}
+	if got.Previews["shop/checkout"].HookRuns != nil {
+		t.Error("a consumer keeps the provider's runs")
 	}
 	// A changed hook needs trust again.
 	os.WriteFile(mf, []byte(strings.Replace(mustRead(t, mf), "attach $PV", "ATTACH $PV", 1)), 0o644)

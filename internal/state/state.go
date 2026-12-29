@@ -63,10 +63,39 @@ type Preview struct {
 	// with no hook, or until it works).
 	Initialized time.Time `json:"initialized,omitzero"`
 	Woken       time.Time `json:"woken,omitzero"` // when it last woke
+	// HookRuns are the last runs of its manifest's hooks, newest last, at
+	// most MaxHookRuns. on_attach and on_detach runs are the provider's.
+	HookRuns []HookRun `json:"hook_runs,omitempty"`
 
 	Error   string    `json:"error,omitempty"`
 	Created time.Time `json:"created"`
 	Updated time.Time `json:"updated"`
+}
+
+// MaxHookRuns is how many hook runs a preview keeps.
+const MaxHookRuns = 20
+
+// HookRun is one run of a manifest hook.
+type HookRun struct {
+	ID      string    `json:"id"`                // unique within the preview, for links
+	Hook    string    `json:"hook"`              // on_create, on_attach, on_detach, on_purge
+	For     string    `json:"for,omitempty"`     // the consumer preview, for on_attach and on_detach
+	Service string    `json:"service,omitempty"` // the provider's service it ran for
+	Started time.Time `json:"started"`
+	Millis  int64     `json:"duration_ms"`
+	// Exit is the hook's exit code; -1 when it had none (it couldn't
+	// start, or ran out of time).
+	Exit   int    `json:"exit"`
+	Error  string `json:"error,omitempty"`  // why it failed, in one line
+	Output string `json:"output,omitempty"` // its last lines, stdout and stderr together
+}
+
+// AddHookRun records r, keeping the last MaxHookRuns.
+func (p *Preview) AddHookRun(r HookRun) {
+	p.HookRuns = append(p.HookRuns, r)
+	if n := len(p.HookRuns) - MaxHookRuns; n > 0 {
+		p.HookRuns = append([]HookRun(nil), p.HookRuns[n:]...)
+	}
 }
 
 // Share is a consumer's use of another preview's service: an attachment.

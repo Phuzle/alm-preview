@@ -150,6 +150,56 @@ const shares: Sh[] = [
   { provider: "mail/main", service: "mailpit", users: [] },
 ]
 
+// Hook runs (T-10): a shop preview's on_create, and sso/main's on_attach
+// and on_detach for each user of its services, kept on the provider.
+const runID = (hook: string, who: string, svc = "") => `${hook}-${who}-${svc}`.replace(/[^a-z0-9-]/gi, "-")
+function hookRuns(p: Pv) {
+  if (project(p) === "shop") {
+    const failed = p.state.startsWith("failed")
+    return [
+      {
+        id: runID("on_create", p.id),
+        hook: "on_create",
+        started: ago(86_400_000),
+        duration_ms: failed ? 940 : 3240,
+        exit: failed ? 1 : 0,
+        error: failed ? "exit status 1" : undefined,
+        output: failed
+          ? "creating database shop_" + slug(p) + '\npsql: error: connection to server at "db" (172.18.0.3), port 5432 failed: Connection refused'
+          : [
+              "creating database shop_" + slug(p),
+              "running 14 migrations",
+              ...Array.from({ length: 14 }, (_, i) => `  ${String(i + 1).padStart(3, "0")}_step.sql ok`),
+              "seeded 120 products",
+            ].join("\n"),
+      },
+    ]
+  }
+  const mine = shares.filter((sh) => sh.provider === p.id)
+  if (!mine.length) return undefined
+  return mine.flatMap((sh) =>
+    sh.users.map((u) => {
+      const detached = u.id === "docs-site/old"
+      const failed = !!u.hook_error
+      return {
+        id: runID(detached ? "on_detach" : "on_attach", u.id, sh.service),
+        hook: detached ? "on_detach" : "on_attach",
+        for: u.id,
+        service: sh.service,
+        started: ago(detached ? 3 * 86_400_000 : 5_400_000),
+        duration_ms: failed ? 2210 : 860,
+        exit: failed ? 22 : 0,
+        error: failed ? "exit status 22" : undefined,
+        output: failed
+          ? `registering client ${u.id} in realm shop\ncurl: (22) The requested URL returned error: 401 <b>Unauthorized</b>`
+          : detached
+            ? `removing client ${u.id}\nremoved`
+            : `registering client ${u.id} in realm shop\nredirect: https://${u.id.split("/")[1]}.${u.id.split("/")[0]}.localhost/*\nclient ready`,
+      }
+    }),
+  )
+}
+
 const samplePreviews = previews.slice()
 
 // count=40: many previews over a few projects, in every state.
@@ -496,6 +546,7 @@ function status(p: Pv) {
     updated: ago(2 * 3_600_000),
     shares: taken.length ? shareMap : undefined,
     consumers: consumers.length ? consumers : undefined,
+    hook_runs: hookRuns(p),
     hooks:
       project(p) === "shop"
         ? [
@@ -1001,7 +1052,16 @@ function sharedRows() {
         .map((u) => {
           const c = previews.find((x) => x.id === u.id)!
           const state = unknown ? "not known" : u.id === "docs-site/old" ? "down (data kept)" : c.state
-          return { id: u.id, service: u.service, state, stub: u.stub, hook_error: u.hook_error ?? "", attached: u.hook_error ? undefined : ago(5_400_000) }
+          const hook_run = p.id === "sso/main" && u.id !== "docs-site/old" ? runID("on_attach", u.id, sh.service) : undefined
+          return {
+            id: u.id,
+            service: u.service,
+            state,
+            stub: u.stub,
+            hook_error: u.hook_error ?? "",
+            attached: u.hook_error ? undefined : ago(5_400_000),
+            hook_run,
+          }
         })
       const live = users.filter((u) => !u.state.startsWith("down"))
       const wired = (sh.wired ?? []).filter((w) => previews.some((x) => x.id === w))

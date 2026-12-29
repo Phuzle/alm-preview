@@ -51,6 +51,18 @@ export interface HookInfo {
   ran?: string
 }
 
+export interface HookRun {
+  id: string
+  hook: string
+  for?: string
+  service?: string
+  started: string
+  duration_ms: number
+  exit: number
+  error?: string
+  output?: string
+}
+
 export interface HostInfo {
   host: string
   id: string
@@ -244,6 +256,7 @@ export interface SharedUser {
   stub: string
   hook_error: string
   attached?: string
+  hook_run?: string
 }
 
 export interface Snapshot {
@@ -272,6 +285,7 @@ export interface Status {
   other_containers?: string[]
   network_only?: ServiceStatus[]
   hooks?: HookInfo[]
+  hook_runs?: HookRun[]
   volumes?: string[]
   updated: string
   shares?: Record<string, Share>

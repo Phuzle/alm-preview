@@ -18,12 +18,13 @@ import { Skeleton } from "@/components/ui/skeleton"
 import { ApiError, apiSend, pagePath, previewPath } from "@/lib/api"
 import type { ServiceStatus, Snapshot, Status } from "@/lib/api-types"
 import { tildify } from "@/lib/group"
-import { confirmFor, hookLast, providerOf, since, usersOf, usesOf, type Action } from "@/lib/preview-page"
+import { confirmFor, providerOf, since, usersOf, usesOf, type Action } from "@/lib/preview-page"
 import { queryClient, useApi } from "@/lib/query"
 import type { PreviewTab } from "@/lib/routes"
 import { sharedServicePath } from "@/lib/shared"
 import { classify } from "@/lib/states"
 import { cn } from "@/lib/utils"
+import { HooksTab } from "./hooks-tab"
 import { LogsView } from "./logs-view"
 
 const tabLabel: Record<PreviewTab, string> = { services: "Services", logs: "Logs", data: "Data", hooks: "Hooks", settings: "Settings" }
@@ -189,68 +190,6 @@ function DataTab({ st }: { st: Status }) {
             </p>
             <code className="font-mono text-[13px]">{purge.run}</code>
           </Panel>
-        </Section>
-      )}
-    </div>
-  )
-}
-
-function HooksTab({ st }: { st: Status }) {
-  const hooks = st.hooks ?? []
-  const attached = (st.consumers ?? []).filter((c) => c.attached || c.hook_error)
-  if (hooks.length === 0) return <Panel className="p-6 text-sm text-muted-foreground">Its manifest has no hooks.</Panel>
-  return (
-    <div className="flex flex-col gap-9">
-      <DataTable label="Hooks" minWidth={640}>
-        <thead>
-          <tr>
-            <Th width="18%">Hook</Th>
-            <Th width="42%">Runs</Th>
-            <Th width="40%">Last run</Th>
-          </tr>
-        </thead>
-        <tbody>
-          {hooks.map((h) => (
-            <tr key={h.name}>
-              <RowHead className="font-mono text-[13px]">{h.name}</RowHead>
-              <Td mono>{h.run}</Td>
-              <Td muted>{hookLast(h, st)}</Td>
-            </tr>
-          ))}
-        </tbody>
-      </DataTable>
-      {attached.length > 0 && (
-        <Section title="Used by" count={attached.length}>
-          <DataTable label="on_attach runs" size="sm" minWidth={560}>
-            <thead>
-              <tr>
-                <Th width="40%">Preview</Th>
-                <Th width="25%">Service</Th>
-                <Th width="35%">on_attach</Th>
-              </tr>
-            </thead>
-            <tbody>
-              {attached.map((c) => (
-                <Tr key={c.consumer + c.provider_service} to={pagePath(c.consumer)}>
-                  <RowHead>
-                    <RowLink to={pagePath(c.consumer)} className="text-sm">
-                      {c.consumer}
-                    </RowLink>
-                  </RowHead>
-                  <Td mono>{c.provider_service}</Td>
-                  <Td>
-                    {c.hook_error ? (
-                      <span className="text-red-700 dark:text-red-300" title={c.hook_error}>
-                        Failed
-                      </span>
-                    ) : (
-                      <span className="text-muted-foreground">ran {c.attached ? new Date(c.attached).toLocaleString() : ""}</span>
-                    )}
-                  </Td>
-                </Tr>
-              ))}
-            </tbody>
-          </DataTable>
         </Section>
       )}
     </div>

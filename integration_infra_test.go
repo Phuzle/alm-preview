@@ -8,6 +8,7 @@ package main
 import (
 	"crypto/rand"
 	"encoding/hex"
+	"encoding/json"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -15,6 +16,7 @@ import (
 	"testing"
 
 	"github.com/phuzle/alm-preview/internal/manifest"
+	"github.com/phuzle/alm-preview/internal/preview"
 	"github.com/phuzle/alm-preview/internal/trust"
 )
 
@@ -101,6 +103,12 @@ hooks:
 	mark, err := os.ReadFile(filepath.Join(marks, "main"))
 	if err != nil || strings.TrimSpace(string(mark)) != mainID+" main "+fixed {
 		t.Fatalf("on_create: %q %v", mark, err)
+	}
+	// The run is kept, for the Hooks tab.
+	var st preview.Status
+	json.Unmarshal([]byte(h.must(repo, "status", mainID, "--json")), &st)
+	if len(st.HookRuns) != 1 || st.HookRuns[0].Hook != "on_create" || st.HookRuns[0].Exit != 0 {
+		t.Fatalf("hook runs after up: %+v", st.HookRuns)
 	}
 	os.Remove(filepath.Join(marks, "main"))
 	h.must(repo, "up")

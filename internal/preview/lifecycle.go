@@ -4,7 +4,6 @@ import (
 	"context"
 	"fmt"
 	"os"
-	"os/exec"
 	"sort"
 	"strings"
 	"time"
@@ -78,26 +77,10 @@ func (e *Env) runOwnHook(ctx context.Context, hook string, p *state.Preview, m *
 	if cmdline == "" {
 		return nil
 	}
-	ctx, cancel := context.WithTimeout(ctx, HookTimeout)
-	defer cancel()
 	e.printf("%s: %s\n", hook, p.ID)
-	cmd := exec.CommandContext(ctx, "sh", "-c", cmdline)
-	cmd.Dir = p.Dir
-	cmd.Env = append(os.Environ(), ownHookEnv(hook, p)...)
-	var tail strings.Builder
-	cmd.Stdout = e.out()
-	cmd.Stderr = &teeTail{w: e.out(), b: &tail}
-	if err := cmd.Run(); err != nil {
-		msg := strings.TrimSpace(tail.String())
-		if len(msg) > 400 {
-			msg = "…" + msg[len(msg)-400:]
-		}
-		if msg != "" {
-			return fmt.Errorf("%s of %s failed: %v: %s", hook, p.ID, err, msg)
-		}
-		return fmt.Errorf("%s of %s failed: %v", hook, p.ID, err)
-	}
-	return nil
+	run, err := e.execHook(ctx, hook, p.ID, cmdline, p.Dir, ownHookEnv(hook, p))
+	e.recordHookRun(p.ID, run)
+	return err
 }
 
 // created runs on_create after an up, unless it already ran to the end for

@@ -1,6 +1,6 @@
 import { expect, test } from "bun:test"
 import type { Attachment, Share } from "./api-types"
-import { confirmFor, hookLast, providerOf, since, usersOf, usesOf } from "./preview-page"
+import { confirmFor, providerOf, since, usersOf, usesOf } from "./preview-page"
 
 const share = (provider: string): Share => ({ provider, provider_service: "x", alias: "", port: 1, host: "", stub: "forwarder" })
 const att = (consumer: string, hook_error?: string): Attachment => ({
@@ -33,13 +33,6 @@ test("affected previews are named once", () => {
     button: "Restart",
   })
   expect(confirmFor("sleep", "hello/main", [])).toBe(null)
-})
-
-test("hook runs in words", () => {
-  expect(hookLast({ name: "on_create", run: "x" }, {})).toContain("not run")
-  expect(hookLast({ name: "on_attach", run: "x" }, { consumers: [att("a"), att("b", "exit 1")] })).toBe("1 of 2 failed: see Used by")
-  expect(hookLast({ name: "on_attach", run: "x" }, { consumers: [att("a")] })).toBe("ran for 1 preview")
-  expect(hookLast({ name: "on_purge", run: "x" }, {})).toContain("aren't recorded")
 })
 
 test("since", () => {

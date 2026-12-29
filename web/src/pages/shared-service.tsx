@@ -7,6 +7,7 @@ import { SharedButtons, SharedConfirm } from "@/components/app/shared-actions"
 import { Skeleton } from "@/components/ui/skeleton"
 import { pagePath } from "@/lib/api"
 import type { SharedService, SharedUser } from "@/lib/api-types"
+import { runPath } from "@/lib/hook-runs"
 import { useApi } from "@/lib/query"
 import { useSharedActions } from "@/lib/use-shared-actions"
 import { andList, sharedServicePath, sharedState, whatElse } from "@/lib/shared"
@@ -17,15 +18,23 @@ function time(iso: string | undefined): string {
 }
 
 /** The last on_attach: failed, attached at a time, or not attached. */
-function HookPill({ u }: { u: SharedUser }) {
-  if (u.hook_error)
-    return (
-      <Pill tone="bad" title={u.hook_error}>
-        Hook failed
-      </Pill>
-    )
-  if (u.state.startsWith("down")) return <Pill tone="idle">Detached</Pill>
-  return <Pill tone="ok">{u.attached ? `Attached · ${time(u.attached)}` : "Attached"}</Pill>
+function HookPill({ u, provider }: { u: SharedUser; provider: string }) {
+  const pill = u.hook_error ? (
+    <Pill tone="bad" title={u.hook_error}>
+      Hook failed
+    </Pill>
+  ) : u.state.startsWith("down") ? (
+    <Pill tone="idle">Detached</Pill>
+  ) : (
+    <Pill tone="ok">{u.attached ? `Attached · ${time(u.attached)}` : "Attached"}</Pill>
+  )
+  if (!u.hook_run) return pill
+  // The provider keeps the run: its output is on the provider's Hooks tab.
+  return (
+    <Link to={runPath(provider, u.hook_run)} aria-label={`on_attach run for ${u.id}`} className="rounded-full no-underline hover:brightness-110">
+      {pill}
+    </Link>
+  )
 }
 
 export default function SharedServicePage({ provider, service }: { provider: string; service: string }) {
@@ -154,7 +163,7 @@ export default function SharedServicePage({ provider, service }: { provider: str
                     <StatePill state={u.state === "not known" ? "" : u.state} />
                   </Td>
                   <Td>
-                    <HookPill u={u} />
+                    <HookPill u={u} provider={provider} />
                   </Td>
                   <Td align="right">
                     <IconButton label="Run the hook again" disabledWhy="Running one preview's hook again isn't in the API yet; Restart runs them all">
