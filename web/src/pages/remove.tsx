@@ -1,8 +1,8 @@
 import { Loader2, Trash2 } from "lucide-react"
 import { useEffect, useState } from "react"
 import { toast } from "sonner"
+import { PageHeader, Panel, StatePill } from "@/components/app/parts"
 import { Link } from "@/components/app/router"
-import { StateBadge } from "@/components/app/state"
 import { Button } from "@/components/ui/button"
 import { Checkbox } from "@/components/ui/checkbox"
 import { Skeleton } from "@/components/ui/skeleton"
@@ -11,7 +11,6 @@ import type { Item, LongStarted, RemovePlan, Snapshot } from "@/lib/api-types"
 import { queryClient, useApi } from "@/lib/query"
 import { useRouter } from "@/lib/router-context"
 import { buttonLabel, countData, formatBytes, groups, keptLine } from "@/lib/remove"
-import { classify } from "@/lib/states"
 import { useLongAction } from "@/lib/use-long"
 import { cn } from "@/lib/utils"
 
@@ -19,7 +18,7 @@ const kindWord: Record<string, string> = { container: "container", link: "addres
 
 function Row({ it, note, dim, danger }: { it: Item; note: string; dim?: boolean; danger?: boolean }) {
   return (
-    <li className={cn("flex items-center gap-2.5 border-t px-3.5 py-2 text-[13px] first:border-t-0", dim && "opacity-55")}>
+    <li className={cn("flex min-h-11 items-center gap-3 border-t border-border/70 px-5 py-2 text-[13px] first:border-t-0", dim && "opacity-55")}>
       <span className="w-[74px] shrink-0 text-muted-foreground">{kindWord[it.kind] ?? it.kind}</span>
       <span className="min-w-0 grow truncate font-mono text-xs" title={it.name}>
         {it.name}
@@ -81,50 +80,40 @@ export default function RemovePage({ project, slug }: { project: string; slug: s
   }
 
   const dataItems = (withData.data?.items ?? []).filter((i) => i.kind === "volume" || i.kind === "image")
-  const look = classify(row?.state ?? (list.isError ? "" : undefined))
+  const crumbs = [
+    { label: "Previews", to: "/" },
+    { label: project, to: `/?q=${encodeURIComponent(project)}` },
+    { label: slug, to: pagePath(id) },
+  ]
 
   if (keep.isError && keep.error.status === 404) {
     return (
-      <div className="flex flex-col gap-3">
-        <h1 className="text-xl font-semibold">No preview {id}</h1>
-        <p className="text-sm text-muted-foreground">It may have been removed already. {keep.error.message}</p>
-        <Link to="/" className="text-sm text-indigo-700 dark:text-indigo-300">
-          All previews
-        </Link>
-      </div>
+      <>
+        <PageHeader title={`No preview ${id}`} crumbs={[{ label: "Previews", to: "/" }]} />
+        <p className="mt-2 px-1 text-sm text-muted-foreground">It may have been removed already. {keep.error.message}</p>
+      </>
     )
   }
 
   return (
-    <div className="flex justify-center pt-4">
-      <section aria-labelledby="rm-title" className="flex w-full max-w-[560px] flex-col rounded-2xl border bg-card shadow-lg">
-        <div className="flex flex-col gap-1.5 px-6 pt-5 pb-2">
-          <span className="flex items-center gap-2">
-            <span className="font-mono text-[11px] tracking-wider text-muted-foreground uppercase">
-              {project} / {slug}
-            </span>
-            <StateBadge look={look} />
-          </span>
-          <h1 id="rm-title" className="text-[22px] font-bold">
-            Remove this preview?
-          </h1>
-          <p className="text-sm text-muted-foreground">Exactly what is listed goes, nothing else. The worktree and its code stay where they are.</p>
-        </div>
-
-        <div className="mx-6 my-3.5">
-          {plan.isPending && <Skeleton className="h-40 rounded-xl" />}
+    <div className="flex max-w-[680px] flex-col gap-7">
+      <PageHeader crumbs={crumbs} title="Remove this preview?" pill={row || list.isError ? <StatePill state={row?.state ?? ""} /> : undefined} />
+      <p className="-mt-3 px-1 text-sm text-muted-foreground">Exactly what is listed goes. The worktree and its code stay.</p>
+      <section aria-label="What goes" className="flex flex-col gap-4">
+        <div>
+          {plan.isPending && <Skeleton className="h-40 rounded-[14px]" />}
           {plan.isError && (
-            <p role="alert" className="rounded-xl border border-amber-300 p-4 text-sm text-amber-800 dark:border-amber-900 dark:text-amber-200">
+            <Panel role="alert" className="px-5 py-4 text-sm text-amber-800 dark:text-amber-200">
               What it would remove is not known: {plan.error.message}
-            </p>
+            </Panel>
           )}
           {plan.data && (
             <div className="flex flex-col gap-3">
               {(plan.data.items ?? []).length === 0 && (
-                <p className="text-sm text-muted-foreground">Nothing is left in Docker or alm for it; only its record goes.</p>
+                <Panel className="px-5 py-4 text-sm text-muted-foreground">Nothing is left in Docker or alm for it; only its record goes.</Panel>
               )}
               {groups(plan.data.items).length > 0 && (
-                <ul aria-label="What goes" className="overflow-hidden rounded-xl border">
+                <ul aria-label="What goes" className="glass m-0 list-none overflow-hidden p-0">
                   {groups(plan.data.items).flatMap((g) =>
                     g.items.map((it) => {
                       const isData = it.kind === "volume" || it.kind === "image"
@@ -145,12 +134,9 @@ export default function RemovePage({ project, slug }: { project: string; slug: s
                     })}
                 </ul>
               )}
-              {!data && <p className="text-xs text-muted-foreground">{keptLine(plan.data.kept)}</p>}
+              {!data && <p className="m-0 px-1 text-xs text-muted-foreground">{keptLine(plan.data.kept)}</p>}
               {(plan.data.warnings ?? []).length > 0 && (
-                <ul
-                  role="alert"
-                  className="flex flex-col gap-1 rounded-xl border border-amber-300 p-3 text-xs text-amber-800 dark:border-amber-900 dark:text-amber-200"
-                >
+                <ul role="alert" className="glass m-0 flex list-none flex-col gap-1 px-5 py-3 text-xs text-amber-800 dark:text-amber-200">
                   {(plan.data.warnings ?? []).map((w) => (
                     <li key={w}>{w}</li>
                   ))}
@@ -162,8 +148,8 @@ export default function RemovePage({ project, slug }: { project: string; slug: s
 
         <label
           className={cn(
-            "mx-6 flex cursor-pointer items-start gap-2.5 rounded-xl border px-3.5 py-3 text-[13px]",
-            data && "border-red-300 bg-red-50 dark:border-red-900 dark:bg-red-950/30",
+            "glass flex cursor-pointer items-start gap-3 px-5 py-4 text-[13px]",
+            data && "border-red-300! bg-red-50! dark:border-red-900! dark:bg-red-950/30!",
           )}
         >
           <Checkbox checked={data} onCheckedChange={(v) => setData(v === true)} disabled={running} className="mt-0.5" />
@@ -181,16 +167,16 @@ export default function RemovePage({ project, slug }: { project: string; slug: s
         </label>
 
         {shownRefusal && (
-          <p role="alert" className="mx-6 mt-3 text-sm text-red-700 dark:text-red-300">
+          <p role="alert" className="m-0 px-1 text-sm text-red-700 dark:text-red-300">
             {shownRefusal}
           </p>
         )}
 
-        <div className="flex flex-col gap-3 px-6 py-5">
-          <span className="text-xs text-muted-foreground" aria-live="polite">
+        <div className="flex flex-wrap items-center gap-3 pt-1">
+          <span className="min-w-0 flex-1 px-1 text-xs text-muted-foreground" aria-live="polite">
             {running ? `Removing ${id}… it runs in the service, so you can leave this page.` : "Runs in the background; see Activity."}
           </span>
-          <div className="flex flex-wrap justify-end gap-2.5">
+          <div className="flex flex-wrap justify-end gap-2.5 max-sm:w-full">
             <Button variant="outline" asChild>
               <Link to={pagePath(id)}>Cancel</Link>
             </Button>

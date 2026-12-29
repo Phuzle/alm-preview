@@ -1,8 +1,8 @@
 import { useMutation } from "@tanstack/react-query"
-import { ChevronRight, Monitor, Moon, Sun } from "lucide-react"
+import { Monitor, Moon, Sun } from "lucide-react"
 import { useEffect, useState, type ReactNode } from "react"
 import { toast } from "sonner"
-import { Link } from "@/components/app/router"
+import { PageHeader, Panel } from "@/components/app/parts"
 import { Button } from "@/components/ui/button"
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from "@/components/ui/dialog"
 import { Skeleton } from "@/components/ui/skeleton"
@@ -14,18 +14,37 @@ import { queryClient, useApi } from "@/lib/query"
 import { choicesWith } from "@/lib/settings"
 import { useTheme, type Theme } from "@/lib/theme-context"
 import { useNow } from "@/lib/use-now"
-import { cn } from "@/lib/utils"
+import { cn, selectClass } from "@/lib/utils"
 
-function Row({ title, text, children, id }: { title: string; text: ReactNode; children?: ReactNode; id?: string }) {
+/** A settings group: a title and one muted line over a panel of rows. */
+function Group({ title, line, actions, children }: { title: string; line: string; actions?: ReactNode; children: ReactNode }) {
   return (
-    <div className="flex flex-wrap items-center gap-4 border-t px-5 py-4 first:border-t-0">
-      <div className="flex min-w-60 flex-[1_1_240px] flex-col gap-1">
-        <h2 id={id} className="text-[15px] font-semibold">
-          {title}
-        </h2>
-        <div className="text-[13px] text-muted-foreground">{text}</div>
+    <section aria-labelledby={`g-${title}`} className="flex flex-col gap-3">
+      <div className="flex flex-wrap items-end gap-3 px-1">
+        <div className="min-w-0 flex-1">
+          <h2 id={`g-${title}`} className="m-0 text-[15px] font-medium">
+            {title}
+          </h2>
+          <p className="m-0 mt-0.5 text-[13px] text-muted-foreground">{line}</p>
+        </div>
+        {actions}
       </div>
-      {children}
+      <Panel className="flex flex-col divide-y divide-border/70">{children}</Panel>
+    </section>
+  )
+}
+
+/** One setting: its label on the left, its control on the right (under it on a phone). */
+function Row({ label, id, children, hint }: { label: ReactNode; id?: string; children?: ReactNode; hint?: ReactNode }) {
+  return (
+    <div className="flex min-h-14 flex-col gap-2.5 px-5 py-3 sm:flex-row sm:items-center sm:justify-between sm:gap-6">
+      <div className="min-w-0">
+        <div id={id} className="text-sm font-medium">
+          {label}
+        </div>
+        {hint && <div className="mt-0.5 truncate text-xs text-muted-foreground">{hint}</div>}
+      </div>
+      {children && <div className="flex shrink-0 items-center gap-2">{children}</div>}
     </div>
   )
 }
@@ -163,14 +182,13 @@ function PairedBrowsers() {
     onError: (e) => toast.error(e.message),
   })
   return (
-    <div className="flex flex-col gap-3 border-t px-5 py-4">
-      <div className="flex flex-wrap items-center gap-4">
-        <div className="flex min-w-60 flex-[1_1_240px] flex-col gap-1">
-          <h2 className="text-[15px] font-semibold">Paired browsers</h2>
-          <p className="text-[13px] text-muted-foreground">Each can switch backends and run actions. Unpairing one stops it at once.</p>
-        </div>
+    <Group
+      title="Browsers"
+      line="Paired extensions can switch backends and run actions."
+      actions={
         <Button
           variant="outline"
+          size="sm"
           onClick={() => {
             setBefore(browsers.length)
             setOpen(true)
@@ -178,31 +196,37 @@ function PairedBrowsers() {
         >
           Pair another
         </Button>
-      </div>
+      }
+    >
       {pairing.isPending ? (
-        <Skeleton className="h-12 rounded-lg" />
+        <div className="p-4">
+          <Skeleton className="h-10 rounded-lg" />
+        </div>
       ) : pairing.isError ? (
-        <p className="text-sm text-red-700 dark:text-red-300">Paired browsers aren't known: {pairing.error.message}</p>
+        <p role="alert" className="m-0 px-5 py-4 text-sm text-red-700 dark:text-red-300">
+          Paired browsers aren't known: {pairing.error.message}
+        </p>
       ) : browsers.length === 0 ? (
-        <p className="text-sm text-muted-foreground">No browser is paired yet.</p>
+        <p className="m-0 px-5 py-4 text-sm text-muted-foreground">No browser is paired yet.</p>
       ) : (
-        <ul className="flex flex-col divide-y rounded-lg border">
-          {browsers.map((b) => (
-            <li key={b.id} className="flex flex-wrap items-center gap-x-3 gap-y-1 px-3 py-2.5 text-sm">
-              <span className="font-medium">{b.name}</span>
-              <span className="font-mono text-xs text-muted-foreground">{b.id}</span>
-              <span className="text-xs text-muted-foreground">{browserKind(b)}</span>
-              <span className="grow" />
-              <span className="text-xs text-muted-foreground">{b.last_used ? `used ${ago(b.last_used, now)}` : `paired ${ago(b.created, now)}`}</span>
-              <Button variant="ghost" size="sm" disabled={remove.isPending} onClick={() => remove.mutate(b)} aria-label={`Unpair ${b.name} (${b.id})`}>
-                Remove
-              </Button>
-            </li>
-          ))}
-        </ul>
+        browsers.map((b) => (
+          <Row
+            key={b.id}
+            label={b.name}
+            hint={
+              <>
+                <span className="font-mono">{b.id}</span> · {browserKind(b)} · {b.last_used ? `used ${ago(b.last_used, now)}` : `paired ${ago(b.created, now)}`}
+              </>
+            }
+          >
+            <Button variant="ghost" size="sm" disabled={remove.isPending} onClick={() => remove.mutate(b)} aria-label={`Unpair ${b.name} (${b.id})`}>
+              Unpair
+            </Button>
+          </Row>
+        ))
       )}
       <PairDialog open={open} onOpenChange={setOpen} before={before} />
-    </div>
+    </Group>
   )
 }
 
@@ -210,40 +234,38 @@ export default function SettingsPage() {
   const settings = useApi<Settings>("/api/settings")
   const save = useSaveSettings()
   const s = settings.data
+  const failed = settings.isError ? (
+    <p role="alert" className="m-0 px-5 py-4 text-sm text-red-700 dark:text-red-300">
+      Settings aren't known: {settings.error.message}
+    </p>
+  ) : (
+    <div className="p-4">
+      <Skeleton className="h-10 rounded-lg" />
+    </div>
+  )
   return (
-    <div className="flex w-full max-w-3xl flex-col gap-6">
-      <h1 className="text-[26px] font-bold tracking-tight">Settings</h1>
-      <section className="rounded-[14px] border bg-card">
-        <Row id="set-theme" title="Theme" text="System follows your computer's setting. Applies here and in the extension popup.">
+    <div className="flex w-full max-w-3xl flex-col gap-9">
+      <PageHeader title="Settings" />
+      <Group title="Appearance" line="Here and in the extension's popup.">
+        <Row label="Theme" id="set-theme">
           <ThemeChoice />
         </Row>
+      </Group>
+      <Group title="Previews" line="Defaults for every project.">
         {!s ? (
-          <div className="border-t p-5">
-            {settings.isError ? (
-              <p className="text-sm text-red-700 dark:text-red-300">Settings aren't known: {settings.error.message}</p>
-            ) : (
-              <Skeleton className="h-40 rounded-lg" />
-            )}
-          </div>
+          failed
         ) : (
           <>
-            <Row title="Banner on preview pages" text="A thin bar naming the preview and its backend. The extension shows it.">
-              <Toggle label="Banner on preview pages" checked={s.banner} onChange={(v) => save.mutate({ banner: v })} />
-            </Row>
             <Row
-              title="Autosleep"
-              text={
+              label="Autosleep"
+              id="set-sleep"
+              hint={
                 <>
-                  Default for every project; a project can override it with <code className="font-mono">alm pv autosleep --project</code>.
+                  A project can override it: <code className="font-mono">alm pv autosleep --project</code>
                 </>
               }
             >
-              <select
-                aria-label="Autosleep"
-                value={s.sleep_after}
-                onChange={(e) => save.mutate({ sleep_after: e.target.value })}
-                className="h-9 rounded-lg border bg-background px-2.5 text-[13px] font-medium outline-none focus-visible:ring-2 focus-visible:ring-ring/50"
-              >
+              <select aria-labelledby="set-sleep" value={s.sleep_after} onChange={(e) => save.mutate({ sleep_after: e.target.value })} className={selectClass}>
                 {choicesWith(s.sleep_after).map((c) => (
                   <option key={c.value} value={c.value}>
                     {c.label}
@@ -251,20 +273,22 @@ export default function SettingsPage() {
                 ))}
               </select>
             </Row>
-            <Row title="Keyboard shortcuts" text="Single keys: / to search, N for a new preview, ? for the list. Turn off if they get in the way.">
-              <Toggle label="Keyboard shortcuts" checked={s.shortcuts} onChange={(v) => save.mutate({ shortcuts: v })} />
+            <Row label="Banner on preview pages" hint="Names the preview and its backend; the extension shows it.">
+              <Toggle label="Banner on preview pages" checked={s.banner} onChange={(v) => save.mutate({ banner: v })} />
             </Row>
           </>
         )}
-        <PairedBrowsers />
-        <Row title="Shared services" text="Keycloak and others used by several previews.">
-          <Button variant="outline" asChild>
-            <Link to="/shared" className="no-underline">
-              Manage <ChevronRight aria-hidden="true" />
-            </Link>
-          </Button>
-        </Row>
-      </section>
+      </Group>
+      <Group title="Keyboard" line="Single keys: / to search, N for a new preview, ? for the list.">
+        {!s ? (
+          failed
+        ) : (
+          <Row label="Keyboard shortcuts">
+            <Toggle label="Keyboard shortcuts" checked={s.shortcuts} onChange={(v) => save.mutate({ shortcuts: v })} />
+          </Row>
+        )}
+      </Group>
+      <PairedBrowsers />
     </div>
   )
 }
