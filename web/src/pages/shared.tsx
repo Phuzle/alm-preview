@@ -21,9 +21,6 @@ export default function SharedPage() {
         title="Shared"
         meta={shared.data ? `${n === 1 ? "1 service" : `${n} services`} · ${groups.length === 1 ? "1 provider" : `${groups.length} providers`}` : undefined}
       />
-      <p className="-mt-6 px-1 text-sm text-muted-foreground">
-        Services one preview runs for others (<span className="font-mono text-[13px]">alm pv up --share</span>).
-      </p>
 
       {shared.isPending && <Skeleton className="h-[236px] rounded-[18px]" aria-label="Loading" />}
       {shared.isError && (

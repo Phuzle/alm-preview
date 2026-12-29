@@ -189,7 +189,7 @@ export default function SharedServicePage({ provider, service }: { provider: str
                 <span className="text-muted-foreground">nothing loses {service}</span>
               )}
             </span>
-            {everyone.length > 0 && (
+            {(everyone.length > 0 || s.sleep_refused) && (
               <button type="button" className="link ml-auto text-[13px]" aria-expanded={more} onClick={() => setMore(!more)}>
                 {more ? "Less" : "What else"}
               </button>
@@ -211,7 +211,7 @@ export default function SharedServicePage({ provider, service }: { provider: str
               ))}
             </ul>
           )}
-          {s.sleep_refused && <p className="m-0 text-xs text-muted-foreground">It can't sleep: {s.sleep_refused}.</p>}
+          {more && s.sleep_refused && <p className="m-0 text-xs text-muted-foreground">It can't sleep: {s.sleep_refused}.</p>}
         </div>
       )}
 
