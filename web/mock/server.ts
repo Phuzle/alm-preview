@@ -150,6 +150,134 @@ const shares: Sh[] = [
   { provider: "mail/main", service: "mailpit", users: [] },
 ]
 
+// Data and Doctor (T-11 mockups): every store across previews, and doctor's
+// findings by cause. /__mock?doctor=clean empties the findings.
+const GB = 1_000_000_000
+const MB = 1_000_000
+let doctorClean = false
+function storeRows() {
+  const vol = (name: string, owner: string, size: number | undefined, mounted: string[], extra: object = {}) => ({
+    id: `vol:${name}`,
+    name,
+    kind: "volume",
+    owner,
+    size,
+    removal: owner ? "deleted" : "kept",
+    created: ago(9 * 86_400_000),
+    mounted_by: mounted,
+    ...extra,
+  })
+  const area = (
+    kind: string,
+    provider: string,
+    service: string,
+    name: string,
+    owner: string,
+    size: number | undefined,
+    purge?: string,
+    extra: object = {},
+  ) => ({
+    id: `${kind}:${provider}:${service}:${name}`,
+    name,
+    kind,
+    owner,
+    in: { provider, service },
+    size,
+    removal: purge && owner ? "on_purge" : "kept",
+    purge,
+    created: ago(6 * 86_400_000),
+    ...extra,
+  })
+  const drop = "./scripts/drop-shared-db.sh"
+  const all = [
+    vol("pv-shop-checkout_data", "shop/checkout", 340 * MB, ["web", "api"]),
+    vol("pv-shop-checkout_db", "shop/checkout", 1.2 * GB, ["db"]),
+    vol("pv-shop-main_data", "shop/main", 880 * MB, ["api"]),
+    vol("pv-shop-main_pg", "shop/main", 2.1 * GB, ["pg"]),
+    vol("pv-shop-search-v2_data", "shop/search-v2", 120 * MB, ["api"]),
+    vol("pv-sso-main_keycloak-db", "sso/main", 410 * MB, ["keycloak"]),
+    vol("pv-sso-main_vault", "sso/main", 18 * MB, ["vault"]),
+    vol("pv-docs-site-main_data", "docs-site/main", 64 * MB, ["web"]),
+    vol("pv-docs-site-main_mongo", "docs-site/main", 230 * MB, ["content"]),
+    vol("pv-mail-main_mailpit", "mail/main", 9 * MB, ["mailpit"]),
+    vol("pv-shop-old-cart_db", "", 1.4 * GB, [], { owner_gone: "shop/old-cart" }),
+    area("postgres", "shop/main", "pg", "shop_checkout", "shop/checkout", 96 * MB, drop),
+    area("postgres", "shop/main", "pg", "shop_search_v2", "shop/search-v2", 41 * MB, drop),
+    area("postgres", "shop/main", "pg", "shop_old_cart", "", 210 * MB, drop, { owner_gone: "shop/old-cart" }),
+    area("clickhouse", "shop/main", "events", "events_checkout", "shop/checkout", undefined, "./scripts/drop-events.sh"),
+    area("mongo", "docs-site/main", "content", "docs_new_nav", "docs-site/new-nav", 12 * MB),
+    area("vault", "sso/main", "vault", "secret/shop/checkout", "shop/checkout", undefined),
+    area("vault", "sso/main", "vault", "secret/shop/search-v2", "shop/search-v2", undefined),
+  ]
+  return all.filter((s) => !s.owner || previews.some((p) => p.id === s.owner))
+}
+
+function doctorReport() {
+  const has = (id: string) => previews.some((p) => p.id === id)
+  type Touch = { id: string; detail: string; link?: string; gone?: boolean }
+  const listed: { cause: string; title: string; status: string; why: string; fix: string; command?: string; action?: string; previews: Touch[] }[] = [
+    {
+      cause: "hook-failed",
+      title: "A hook failed",
+      status: "fail",
+      why: "The provider's on_attach exited non-zero, so the consumer may lack its client or user.",
+      fix: "Fix the hook's cause, then run it again",
+      action: "Run again",
+      previews: [{ id: "shop/search-v2", detail: "on_attach of keycloak on sso/main: exit 22 (401 Unauthorized)", link: "/p/sso/main/hooks" }],
+    },
+    {
+      cause: "port-taken",
+      title: "Port already in use",
+      status: "fail",
+      why: "compose publishes a fixed host port that another container holds, so up stops.",
+      fix: "Free the port, or set port_env so compose picks one",
+      previews: [{ id: "shop/legacy-cart", detail: "5432 is held by pv-shop-main-pg-1", link: "/p/shop/legacy-cart/logs" }],
+    },
+    {
+      cause: "folder-gone",
+      title: "Folder or branch gone",
+      status: "warn",
+      why: "The checkout was deleted or its branch removed; the preview's record and containers stayed.",
+      fix: "Remove their records and containers (data is kept)",
+      command: "alm pv gc",
+      action: "Clean up",
+      previews: [
+        { id: "docs-site/old", detail: "~/code/docs-site-old is gone" },
+        { id: "shop/payments", detail: "branch feat/payments was deleted" },
+      ],
+    },
+    {
+      cause: "orphan-data",
+      title: "Data nobody owns",
+      status: "warn",
+      why: "Its preview was removed without its data: a volume and a database stayed.",
+      fix: "Delete it on the Data page, or keep it for a preview that comes back",
+      action: "Open Data",
+      previews: [{ id: "shop/old-cart", detail: "removed 3 days ago · 1 volume, 1 database · 1.6 GB", link: "/data?q=shop%2Fold-cart", gone: true }],
+    },
+    {
+      cause: "untrusted",
+      title: "Manifest changed since it was approved",
+      status: "warn",
+      why: "Its manifest or override changed; up refuses until it's approved again.",
+      fix: "Read the change, then approve it",
+      command: "alm pv trust",
+      previews: [{ id: "docs-site/main", detail: "its override changed 2 h ago" }],
+    },
+  ]
+  const findings = listed.map((f) => ({ ...f, previews: f.previews.filter((t) => t.gone || has(t.id)) })).filter((f) => f.previews.length > 0)
+  return {
+    checked: ago(40_000),
+    machine: [
+      { name: "Docker", status: "ok", detail: "server 27.3.1" },
+      { name: "docker compose", status: doctorClean ? "ok" : "warn", detail: doctorClean ? "2.29.1" : "2.23.0: shared services need 2.24 or later" },
+      { name: "alm proxy", status: "ok", detail: "running" },
+      { name: "Certificate", status: "ok", detail: "alm's CA is trusted" },
+    ],
+    findings: doctorClean ? [] : findings,
+  }
+}
+
 const samplePreviews = previews.slice()
 
 // count=40: many previews over a few projects, in every state.
@@ -660,6 +788,11 @@ async function handle(req: IncomingMessage, res: ServerResponse): Promise<boolea
   const url = new URL(req.url ?? "/", "http://mock")
   const path = url.pathname
   if (path === "/__mock") {
+    const doc = url.searchParams.get("doctor")
+    if (doc) {
+      doctorClean = doc === "clean"
+      stale("previews", ["/api/doctor"])
+    }
     const act = url.searchParams.get("activity")
     if (act === "empty") acts = []
     if (act === "sample") acts = sampleActs()
@@ -869,6 +1002,8 @@ async function handle(req: IncomingMessage, res: ServerResponse): Promise<boolea
     }
   }
   if (path === "/api/shared" && method === "GET") return (json(res, 200, sharedRows()), true)
+  if (path === "/api/data" && method === "GET") return (json(res, 200, { stores: storeRows() }), true)
+  if (path === "/api/doctor" && method === "GET") return (json(res, 200, doctorReport()), true)
   const sa = /^\/api\/shared\/([^/]+)\/([^/]+)\/([^/]+)\/([^/]+)$/.exec(path)
   if (sa && method === "POST") {
     const provider = `${decodeURIComponent(sa[1])}/${decodeURIComponent(sa[2])}`

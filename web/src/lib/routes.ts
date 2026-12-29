@@ -8,6 +8,9 @@ export type Route =
   | { page: "shared" }
   | { page: "sharedService"; provider: string; service: string }
   | { page: "routing" }
+  | { page: "data" }
+  | { page: "store"; id: string }
+  | { page: "doctor" }
   | { page: "activity" }
   | { page: "settings" }
   | { page: "notfound" }
@@ -31,9 +34,12 @@ export function match(pathname: string): Route {
   if (parts.length === 1) {
     if (parts[0] === "shared") return { page: "shared" }
     if (parts[0] === "routing") return { page: "routing" }
+    if (parts[0] === "data") return { page: "data" }
+    if (parts[0] === "doctor") return { page: "doctor" }
     if (parts[0] === "activity") return { page: "activity" }
     if (parts[0] === "settings") return { page: "settings" }
   }
+  if (parts[0] === "data" && parts.length === 2) return { page: "store", id: parts[1] }
   if (parts[0] === "shared" && parts.length === 4) return { page: "sharedService", provider: `${parts[1]}/${parts[2]}`, service: parts[3] }
   if (parts[0] === "p" && (parts.length === 3 || parts.length === 4)) {
     if (parts[3] === "remove") return { page: "remove", project: parts[1], slug: parts[2] }

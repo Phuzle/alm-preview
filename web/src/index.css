@@ -201,13 +201,15 @@
     color: var(--foreground);
   }
   .seg[aria-current="page"],
-  .seg[aria-selected="true"] {
+  .seg[aria-selected="true"],
+  .seg[aria-checked="true"] {
     background: #fff;
     color: var(--foreground);
     box-shadow: 0 1px 2px rgb(15 15 30 / 0.08);
   }
   .dark .seg[aria-current="page"],
-  .dark .seg[aria-selected="true"] {
+  .dark .seg[aria-selected="true"],
+  .dark .seg[aria-checked="true"] {
     background: rgb(255 255 255 / 0.09);
     color: #fff;
     box-shadow: none;
