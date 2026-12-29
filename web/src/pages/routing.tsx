@@ -199,11 +199,6 @@ export default function RoutingPage() {
       </form>
       {bad && <p className="-mt-5 px-1 text-sm text-amber-700 dark:text-amber-300">Header: {bad}</p>}
 
-      {!url && (
-        <p className="-mt-5 px-1 text-sm text-muted-foreground">
-          Type an address to see which rule applies, which preview and service answer, and the container behind them.
-        </p>
-      )}
       {url && lookup.isPending && !bad && <Skeleton className="-mt-4 h-[104px] rounded-[18px]" aria-label="Looking up" />}
       {url && lookup.isError && (
         <div role="alert" className="glass -mt-4 flex items-start gap-3 border-amber-400/30 p-5 text-sm">
