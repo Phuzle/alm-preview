@@ -1,8 +1,12 @@
 package state
 
 import (
+	"os"
+	"path/filepath"
+	"strconv"
 	"strings"
 	"testing"
+	"time"
 )
 
 func TestStateRoundTrip(t *testing.T) {
@@ -73,5 +77,54 @@ func TestTokens(t *testing.T) {
 	}
 	if err := s.UseToken(tok, "down:shop/a", "d1"); err == nil {
 		t.Error("token reused")
+	}
+}
+
+func TestAddHookRunKeepsTheLast(t *testing.T) {
+	p := &Preview{ID: "shop/a"}
+	for i := range MaxHookRuns + 5 {
+		p.AddHookRun(HookRun{ID: strconv.Itoa(i), Hook: "on_attach"})
+	}
+	if len(p.HookRuns) != MaxHookRuns {
+		t.Fatalf("kept %d runs, want %d", len(p.HookRuns), MaxHookRuns)
+	}
+	if p.HookRuns[0].ID != "5" || p.HookRuns[MaxHookRuns-1].ID != strconv.Itoa(MaxHookRuns+4) {
+		t.Errorf("kept %s..%s, want the newest", p.HookRuns[0].ID, p.HookRuns[MaxHookRuns-1].ID)
+	}
+}
+
+func TestHookRunsRoundTripAndOldStateLoads(t *testing.T) {
+	s := Store{Home: t.TempDir()}
+	// A state file from before hook runs were kept.
+	old := `{"previews":{"shop/a":{"id":"shop/a","project":"shop","slug":"a","services":{},"links":[],"status":"up","initialized":"2026-12-01T10:00:00Z"}}}`
+	if err := os.MkdirAll(filepath.Dir(s.path()), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(s.path(), []byte(old), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	st, err := s.Load()
+	if err != nil {
+		t.Fatalf("old state: %v", err)
+	}
+	p := st.Previews["shop/a"]
+	if p == nil || p.HookRuns != nil || p.Initialized.IsZero() {
+		t.Fatalf("old state read as %+v", p)
+	}
+	started := time.Date(2026, 12, 29, 9, 0, 0, 0, time.UTC)
+	err = s.Update(func(st *State) error {
+		st.Previews["shop/a"].AddHookRun(HookRun{ID: "1", Hook: "on_attach", For: "shop/b", Service: "keycloak", Started: started, Millis: 1200, Exit: 1, Error: "exit status 1", Output: "a\nb"})
+		return nil
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	st, err = s.Load()
+	if err != nil {
+		t.Fatal(err)
+	}
+	got := st.Previews["shop/a"].HookRuns
+	if len(got) != 1 || got[0].For != "shop/b" || got[0].Exit != 1 || !got[0].Started.Equal(started) || got[0].Output != "a\nb" {
+		t.Errorf("runs after a round trip: %+v", got)
 	}
 }
