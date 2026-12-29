@@ -59,6 +59,7 @@ type Backend interface {
 	Routes(ctx context.Context) ([]preview.RuleRow, error)
 	Route(ctx context.Context, o preview.RouteOptions) (*preview.RouteResult, error)
 	Unroute(ctx context.Context, rules []string) ([]state.Rule, error)
+	Stores(ctx context.Context) (*preview.StoreList, error)
 }
 
 // Server is the API.
@@ -129,6 +130,7 @@ func (s *Server) Handler() http.Handler {
 	m.HandleFunc("GET /api/previews/{project}/{slug}/logs", s.authed(s.logs))
 	m.HandleFunc("GET /api/previews/{project}/{slug}/logs/stream", s.authed(s.logStream))
 	m.HandleFunc("POST /api/previews/{project}/{slug}/{action}", s.authed(s.action))
+	m.HandleFunc("GET /api/data", s.authed(s.stores))
 	m.HandleFunc("GET /api/routes", s.authed(s.routes))
 	m.HandleFunc("POST /api/routes", s.authed(s.addRoute))
 	m.HandleFunc("POST /api/routes/remove", s.authed(s.removeRoutes))
@@ -335,6 +337,16 @@ func (s *Server) previews(w http.ResponseWriter, r *http.Request) {
 	}
 	s.ageHeader(w)
 	reply(w, snap)
+}
+
+// stores is the Data page: every volume and area, from the cache.
+func (s *Server) stores(w http.ResponseWriter, r *http.Request) {
+	l, err := s.Backend.Stores(r.Context())
+	if err != nil {
+		fail(w, statusOf(err), err)
+		return
+	}
+	reply(w, l)
 }
 
 func pathID(r *http.Request) string { return r.PathValue("project") + "/" + r.PathValue("slug") }

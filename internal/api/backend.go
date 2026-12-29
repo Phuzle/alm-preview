@@ -68,6 +68,9 @@ func (b Envs) List(ctx context.Context, memory bool) ([]preview.Row, error) {
 	return b.readEnv().List(ctx, "", memory)
 }
 func (b Envs) Hosts() ([]preview.HostInfo, error) { return b.env().Hosts() }
+func (b Envs) Stores(ctx context.Context) (*preview.StoreList, error) {
+	return b.readEnv().Stores(ctx)
+}
 func (b Envs) Status(ctx context.Context, id string) (*preview.Status, error) {
 	return b.readEnv().Status(ctx, id)
 }

@@ -20,6 +20,9 @@ import (
 //   - git: branch and commit per folder, until its HEAD moves.
 //   - memory: `docker stats` in the background, at most every MemoryEvery;
 //     a read never waits for it.
+//   - volumes: every volume with its size (`docker system df -v`, which
+//     can take half a minute) in the background, at most every
+//     VolumesEvery or after an action; a read never waits for it.
 //
 // A read gets what the cache has when it is younger than TTL. When it is
 // older, the read still gets it at once and a refresh starts in the
@@ -28,9 +31,10 @@ import (
 // single-flight: readers that arrive while one runs share it. Invalidate
 // (after an action) drops everything, so the next read waits for the truth.
 type Cache struct {
-	TTL         time.Duration // 0 means 2 s
-	MaxAge      time.Duration // older than this, a read waits for a load; 0 means 30 s
-	MemoryEvery time.Duration // 0 means 30 s
+	TTL          time.Duration // 0 means 2 s
+	MaxAge       time.Duration // older than this, a read waits for a load; 0 means 30 s
+	MemoryEvery  time.Duration // 0 means 30 s
+	VolumesEvery time.Duration // 0 means 5 min
 	// LoadTimeout bounds one load. Loads don't follow the request that
 	// started them: others may be waiting. 0 means 30 s.
 	LoadTimeout time.Duration
@@ -40,6 +44,7 @@ type Cache struct {
 	routes func(ctx context.Context) (map[string]alm.Route, error)
 	group  func(ctx context.Context, name string) ([]alm.Route, error)
 	stats  func(ctx context.Context, names []string) map[string]string
+	vols   func(ctx context.Context) ([]dock.VolumeInfo, error)
 
 	git gitx.Cache
 
@@ -50,11 +55,16 @@ type Cache struct {
 	mem     map[string]string
 	memAt   time.Time
 	memBusy bool
+
+	volList  []dock.VolumeInfo
+	volAt    time.Time // when volList was read; zero before
+	volBusy  bool
+	volStale bool // an action ran since volList was read
 }
 
 // NewCache makes a cache that reads the real Docker, alm and git.
 func NewCache() *Cache {
-	return &Cache{ps: dock.All, routes: alm.Routes, group: alm.Group, stats: dock.Memory}
+	return &Cache{ps: dock.All, routes: alm.Routes, group: alm.Group, stats: dock.Memory, vols: dock.VolumeList}
 }
 
 type entry struct {
@@ -191,6 +201,7 @@ func (c *Cache) Invalidate() {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	c.gen++
+	c.volStale = true
 	for k, e := range c.entries {
 		if e.busy != nil {
 			// Its load still ends and wakes its readers; the result is
@@ -280,6 +291,33 @@ func (c *Cache) memory(names []string) map[string]string {
 	return c.mem
 }
 
+// volumes returns the last volume list read and when it was read (zero
+// before the first), and starts a new read in the background when it is
+// older than VolumesEvery or an action ran since. It never waits.
+func (c *Cache) volumes() ([]dock.VolumeInfo, time.Time) {
+	every := c.VolumesEvery
+	if every <= 0 {
+		every = 5 * time.Minute
+	}
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if !c.volBusy && c.vols != nil && (c.volStale || time.Since(c.volAt) >= every) {
+		c.volBusy, c.volStale = true, false
+		go func() {
+			ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
+			l, err := c.vols(ctx)
+			cancel()
+			c.mu.Lock()
+			if err == nil {
+				c.volList, c.volAt = l, time.Now()
+			}
+			c.volBusy = false
+			c.mu.Unlock()
+		}()
+	}
+	return c.volList, c.volAt
+}
+
 func cutPrefix(s, p string) (string, bool) {
 	if len(s) >= len(p) && s[:len(p)] == p {
 		return s[len(p):], true
@@ -312,6 +350,7 @@ func (c *Cache) WarmAll(home string) {
 		return
 	}
 	e.warm(st, st.Sorted("")...)
+	c.volumes() // the Data page's sizes take longest: start them now
 }
 
 func (e *Env) containersOf(ctx context.Context, project string) ([]dock.Container, error) {
@@ -352,6 +391,19 @@ func (e *Env) gitInfo(dir string) (branch, commit string) {
 		return gitx.Branch(dir), gitx.Commit(dir)
 	}
 	return e.Cache.git.Info(dir)
+}
+
+// volumeList is every volume with its size, and when that was read. With
+// a cache it doesn't wait: before the first read it is empty.
+func (e *Env) volumeList(ctx context.Context) ([]dock.VolumeInfo, time.Time) {
+	if e.Cache == nil {
+		l, err := dock.VolumeList(ctx)
+		if err != nil {
+			return nil, time.Time{}
+		}
+		return l, time.Now()
+	}
+	return e.Cache.volumes()
 }
 
 func (e *Env) memoryOf(ctx context.Context, names []string) map[string]string {

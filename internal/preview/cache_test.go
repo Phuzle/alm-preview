@@ -242,6 +242,52 @@ func TestCacheMemoryNeverWaits(t *testing.T) {
 	}
 }
 
+func TestCacheVolumesNeverWait(t *testing.T) {
+	c := testCache(&fakePS{})
+	release := make(chan struct{})
+	var calls atomic.Int32
+	c.vols = func(context.Context) ([]dock.VolumeInfo, error) {
+		calls.Add(1)
+		<-release
+		return []dock.VolumeInfo{{Name: "pv-shop-a_db", Size: "1GB"}}, nil
+	}
+	start := time.Now()
+	if l, at := c.volumes(); l != nil || !at.IsZero() {
+		t.Fatalf("first read: %v %v, want nothing yet", l, at)
+	}
+	c.volumes() // a second read while docker runs starts no other
+	if took := time.Since(start); took > 50*time.Millisecond {
+		t.Fatalf("volumes waited %s", took)
+	}
+	close(release)
+	wait := func(n int32) {
+		t.Helper()
+		deadline := time.Now().Add(time.Second)
+		for {
+			c.mu.Lock()
+			done := !c.volBusy && !c.volAt.IsZero() && calls.Load() == n
+			c.mu.Unlock()
+			if done {
+				return
+			}
+			if time.Now().After(deadline) {
+				t.Fatalf("docker ran %d times, want %d", calls.Load(), n)
+			}
+			time.Sleep(5 * time.Millisecond)
+		}
+	}
+	wait(1)
+	if l, _ := c.volumes(); len(l) != 1 || calls.Load() != 1 {
+		t.Fatalf("got %v after %d calls; within VolumesEvery nothing runs again", l, calls.Load())
+	}
+	// After an action the list is read again, and served meanwhile.
+	c.Invalidate()
+	if l, _ := c.volumes(); len(l) != 1 {
+		t.Fatalf("an action dropped the list: %v", l)
+	}
+	wait(2)
+}
+
 func TestCachedHostPort(t *testing.T) {
 	e := &Env{}
 	c := dock.Container{Name: "x", Ports: map[int]string{8080: "127.0.0.1:41022"}}

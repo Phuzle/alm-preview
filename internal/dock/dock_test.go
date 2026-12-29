@@ -1,6 +1,9 @@
 package dock
 
-import "testing"
+import (
+	"reflect"
+	"testing"
+)
 
 func TestExitCode(t *testing.T) {
 	for status, want := range map[string]int{
@@ -60,5 +63,38 @@ func TestParseAll(t *testing.T) {
 	}
 	if feat := all["pv-hello-feat"]; feat[0].Done || feat[0].Ports == nil {
 		t.Errorf("feat: %+v", feat[0])
+	}
+}
+
+func TestParseVolumeList(t *testing.T) {
+	out := `[{"Driver":"local","Labels":"com.docker.compose.config-hash=ab,com.docker.compose.project=pv-shop-main,com.docker.compose.volume=pg","Links":"1","Name":"pv-shop-main_pg","Size":"2.04GB"},` +
+		`{"Labels":"com.docker.volume.anonymous=","Name":"3b9b03bafd57","Size":"N/A"},{"Name":"mail_data","Size":"0B"}]`
+	got, err := parseVolumeList(out)
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := []VolumeInfo{
+		{Name: "pv-shop-main_pg", Size: "2.04GB", Project: "pv-shop-main", Key: "pg"},
+		{Name: "3b9b03bafd57"},
+		{Name: "mail_data", Size: "0B"},
+	}
+	if !reflect.DeepEqual(got, want) {
+		t.Errorf("got %+v", got)
+	}
+	if _, err := parseVolumeList("not json"); err == nil {
+		t.Error("bad output gave no error")
+	}
+}
+
+func TestParseSize(t *testing.T) {
+	for in, want := range map[string]int64{"0B": 0, "512B": 512, "12.3kB": 12300, "340MB": 340_000_000, "2.04GB": 2_040_000_000, "1TB": 1e12} {
+		if n, ok := ParseSize(in); !ok || n != want {
+			t.Errorf("ParseSize(%q) = %d %v, want %d", in, n, ok, want)
+		}
+	}
+	for _, in := range []string{"", "N/A", "GB", "12XB", "-1B"} {
+		if _, ok := ParseSize(in); ok {
+			t.Errorf("ParseSize(%q) ok", in)
+		}
 	}
 }

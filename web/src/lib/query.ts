@@ -21,10 +21,12 @@ export const queryClient = new QueryClient({
 })
 
 /** Reads an API path; the path is the query's key. */
-export function useApi<T>(path: string | null, opts?: { enabled?: boolean }) {
+export function useApi<T>(path: string | null, opts?: { enabled?: boolean; refetchEvery?: (data: T | undefined) => number | false }) {
+  const every = opts?.refetchEvery
   return useQuery<T, ApiError>({
     queryKey: [path],
     queryFn: ({ signal }) => apiGet<T>(path!, signal),
     enabled: path !== null && opts?.enabled !== false,
+    refetchInterval: every ? (q) => every(q.state.data) : undefined,
   })
 }

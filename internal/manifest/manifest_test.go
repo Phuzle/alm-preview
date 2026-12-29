@@ -365,3 +365,37 @@ func TestHostAndOverrides(t *testing.T) {
 		t.Fatal("an override's content isn't part of the trust hash")
 	}
 }
+
+func TestDataAreas(t *testing.T) {
+	m, err := Parse([]byte(`name: shop
+start: {compose: [c.yml]}
+services:
+  web: {container_port: 80, public: true}
+  pg:
+    container_port: 5432
+    data:
+      - {kind: postgres, name: "shop_{{preview.key}}"}
+      - {kind: vault, name: "secret/shop/{{preview.slug}}"}
+`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	m.defaults()
+	if err := m.Validate(); err != nil {
+		t.Fatal(err)
+	}
+	if d := m.Services["pg"].Data; len(d) != 2 || d[0].Kind != "postgres" || d[1].Name != "secret/shop/{{preview.slug}}" {
+		t.Errorf("data: %+v", d)
+	}
+	h := m.TrustHash()
+	m.Services["pg"].Data = append(m.Services["pg"].Data, DataArea{Kind: "oracle", Name: " "})
+	if m.TrustHash() != h {
+		t.Error("data: names no code, so it isn't covered by trust")
+	}
+	err = m.Validate()
+	for _, want := range []string{"data[2].kind is one of postgres", "data[2].name is missing"} {
+		if err == nil || !strings.Contains(err.Error(), want) {
+			t.Errorf("want %q in %v", want, err)
+		}
+	}
+}

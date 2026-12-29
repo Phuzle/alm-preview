@@ -18,6 +18,8 @@ const SharedPage = lazy(() => import("@/pages/shared"))
 const SharedServicePage = lazy(() => import("@/pages/shared-service"))
 const RoutingPage = lazy(() => import("@/pages/routing"))
 const ActivityPage = lazy(() => import("@/pages/activity"))
+const DataPage = lazy(() => import("@/pages/data"))
+const StorePage = lazy(() => import("@/pages/store"))
 const SettingsPage = lazy(() => import("@/pages/settings"))
 // The shared parts with sample data, for whoever builds a page (dev only).
 const PartsPage = import.meta.env.DEV ? lazy(() => import("@/pages/parts")) : null
@@ -27,6 +29,7 @@ const titles: Record<string, string> = {
   previews: "Previews",
   shared: "Shared",
   routing: "Routing",
+  data: "Data",
   activity: "Activity",
   settings: "Settings",
   notfound: "Not found",
@@ -44,9 +47,11 @@ function Page() {
           ? `Remove ${route.project}/${route.slug}`
           : route.page === "sharedService"
             ? `${route.service} · ${route.provider}`
-            : parts
-              ? "Parts"
-              : titles[route.page]) + " · alm-preview"
+            : route.page === "store"
+              ? `${route.id.startsWith("volume:") ? route.id.slice(7) : route.id.split(":").slice(3).join(":")} · Data`
+              : parts
+                ? "Parts"
+                : titles[route.page]) + " · alm-preview"
   }, [route, parts])
   if (parts) return <PartsPage />
   switch (route.page) {
@@ -64,6 +69,10 @@ function Page() {
       return <RoutingPage />
     case "activity":
       return <ActivityPage />
+    case "data":
+      return <DataPage />
+    case "store":
+      return <StorePage id={route.id} />
     case "settings":
       return <SettingsPage />
     default:

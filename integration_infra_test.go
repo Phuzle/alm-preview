@@ -6,6 +6,7 @@ package main
 // may hold, and on_create / on_purge hooks. Needs what TestIntegration does.
 
 import (
+	"context"
 	"crypto/rand"
 	"encoding/hex"
 	"encoding/json"
@@ -73,7 +74,12 @@ start:
   overrides: [`+project+`/override.yml]
 services:
   web: {container_port: 80, port_env: WEB_PORT, public: true}
-  api: {container_port: 80, port_env: API_PORT, host: infra, shareable: true}
+  api:
+    container_port: 80
+    port_env: API_PORT
+    host: infra
+    shareable: true
+    data: [{kind: postgres, name: "`+project+`_{{preview.key}}"}]
 hooks:
   on_create: echo "$PV_ID $PV_KEY $PV_URL_API" > `+marks+`/"$PV_KEY"
   on_purge: rm `+marks+`/"$PV_KEY"
@@ -129,9 +135,31 @@ hooks:
 	if out, err := h.run(sharer, "", "up", "--share", "api="+mainID); err != nil {
 		t.Fatalf("a consumer of %s was refused: %v\n%s", fixed, err, out)
 	}
+	// What the consumer keeps in the shared service is on the Data page,
+	// and a plain down keeps it.
+	area := "postgres:" + mainID + ":api:" + project + "_sharer"
+	findArea := func() *preview.Store {
+		t.Helper()
+		l, err := (&preview.Env{Home: home}).Stores(context.Background())
+		if err != nil {
+			t.Fatal(err)
+		}
+		for i, s := range l.Stores {
+			if s.ID == area {
+				return &l.Stores[i]
+			}
+		}
+		return nil
+	}
+	if s := findArea(); s == nil || s.Owner != project+"/sharer" || s.Removal != "on_purge" || s.Guessed {
+		t.Fatalf("the consumer's area: %+v", s)
+	}
 	// The provider can come up again while a consumer uses it.
 	h.must(repo, "up")
 	h.must(tmp, "down", project+"/sharer", "--yes")
+	if s := findArea(); s == nil || !s.OwnerDown {
+		t.Fatalf("after a plain down: %+v", s)
+	}
 
 	// Changing the override needs approval again.
 	os.WriteFile(filepath.Join(pdir, project, "override.yml"), []byte("services: {}\n"), 0o644)

@@ -73,6 +73,11 @@ type Preview struct {
 	// HookRuns are the last runs of its manifest's hooks, newest last, at
 	// most MaxHookRuns. on_attach and on_detach runs are the provider's.
 	HookRuns []HookRun `json:"hook_runs,omitempty"`
+	// Areas are what it keeps inside other previews' shared services (a
+	// database, a Vault path): from its manifest's data:, or guessed from
+	// consume_env, recorded at each up and kept until it's removed with
+	// its data.
+	Areas []Area `json:"areas,omitempty"`
 
 	Error   string    `json:"error,omitempty"`
 	Created time.Time `json:"created"`
@@ -103,6 +108,21 @@ func (p *Preview) AddHookRun(r HookRun) {
 	if n := len(p.HookRuns) - MaxHookRuns; n > 0 {
 		p.HookRuns = append([]HookRun(nil), p.HookRuns[n:]...)
 	}
+}
+
+// Area is one place a preview keeps data inside a shared service.
+type Area struct {
+	Kind     string    `json:"kind"` // postgres, mysql, mongo, clickhouse, redis, vault
+	Name     string    `json:"name"`
+	Provider string    `json:"provider"`          // the providing preview's ID
+	Service  string    `json:"service"`           // its service
+	Guessed  bool      `json:"guessed,omitempty"` // read from a consume_env URL, not named in data:
+	Since    time.Time `json:"since"`             // when an up first recorded it
+}
+
+// Same reports whether a and b name the same place.
+func (a Area) Same(b Area) bool {
+	return a.Kind == b.Kind && a.Name == b.Name && a.Provider == b.Provider && a.Service == b.Service
 }
 
 // Share is a consumer's use of another preview's service: an attachment.

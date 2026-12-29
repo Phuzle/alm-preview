@@ -108,6 +108,11 @@ type Service struct {
 	// SkipWith are compose services only this one needs (its database);
 	// they get inert stubs too when it's shared.
 	SkipWith []string `yaml:"skip_with,omitempty"`
+	// Data is what this preview keeps inside the shared service while it
+	// uses it (its database, its Vault path), for the Data page. Names are
+	// templates, like consume_env. Without it, database URLs in consume_env
+	// are read for a guess.
+	Data []DataArea `yaml:"data,omitempty"`
 
 	// PublicNames gives this service's container the shared services' public
 	// hostnames (extra_hosts to host-gateway) and alm's CA, for clients that
@@ -118,6 +123,15 @@ type Service struct {
 	// upstream → VAR. `pv wire` sets VAR to another preview's service.
 	Upstreams map[string]string `yaml:"upstreams,omitempty"`
 }
+
+// DataArea is one place a consumer keeps data inside a shared service.
+type DataArea struct {
+	Kind string `yaml:"kind"` // one of DataKinds
+	Name string `yaml:"name"` // a template: shop_{{preview.key}}
+}
+
+// DataKinds are the kinds of DataArea.
+var DataKinds = []string{"postgres", "mysql", "mongo", "clickhouse", "redis", "vault"}
 
 // Volume is a compose volume's preview options.
 type Volume struct {
@@ -307,6 +321,14 @@ func (m *Manifest) Validate() error {
 		}
 		if !slices.Contains([]string{"", "forwarder", "inert"}, s.Stub) {
 			add("services.%s.stub is forwarder or inert, not %q", name, s.Stub)
+		}
+		for i, d := range s.Data {
+			if !slices.Contains(DataKinds, d.Kind) {
+				add("services.%s.data[%d].kind is one of %s, not %q", name, i, strings.Join(DataKinds, ", "), d.Kind)
+			}
+			if strings.TrimSpace(d.Name) == "" {
+				add("services.%s.data[%d].name is missing", name, i)
+			}
 		}
 		for up, v := range s.Upstreams {
 			if v == "" || strings.ContainsAny(v, "= ") {
