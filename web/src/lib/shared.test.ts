@@ -1,6 +1,6 @@
 import { expect, test } from "bun:test"
 import type { SharedService } from "./api-types"
-import { actions, confirmText, serviceLook, sharing } from "./shared"
+import { actions, andList, byProvider, confirmText, serviceLook, sharedServicePath, sharing, usersOnce, whatElse } from "./shared"
 
 const svc = (o: Partial<SharedService> = {}): SharedService => ({
   provider: "sso/main",
@@ -49,7 +49,42 @@ test("confirm names the previews, not removed ones", () => {
   expect(c.body).not.toContain("shop/old")
   expect(c.button).toBe("Restart, affecting shop/a")
   expect(confirmText(svc({ users: [] }), "sleep").body).toContain("No preview uses it.")
-  expect(confirmText(svc({ wired: ["shop/b"] }), "restart").body).toContain("shop/a, shop/b use it")
+  expect(confirmText(svc({ wired: ["shop/b"] }), "restart").body).toContain("shop/a and shop/b use it")
+})
+
+const user = (id: string, service: string, state = "running") => ({ id, service, state, stub: "forwarder", hook_error: "" })
+
+test("byProvider groups and sorts", () => {
+  const g = byProvider([
+    svc({ provider: "sso/main", service: "vault" }),
+    svc({ provider: "data/main", service: "pg" }),
+    svc({ provider: "sso/main", service: "keycloak" }),
+  ])
+  expect(g.map((x) => x.provider)).toEqual(["data/main", "sso/main"])
+  expect(g[1].services.map((s) => s.service)).toEqual(["keycloak", "vault"])
+  expect(byProvider(null)).toEqual([])
+})
+
+test("whatElse names each preview once, with all it loses", () => {
+  const list = [
+    svc({ provider: "sso/main", service: "keycloak", users: [user("shop/a", "auth"), user("shop/b", "auth")] }),
+    svc({ provider: "sso/main", service: "vault", users: [user("shop/a", "vault"), user("shop/old", "vault", "down (data kept)")], wired: ["docs/x"] }),
+    svc({ provider: "sso/main", service: "mongo", users: [user("shop/a", "db")] }),
+    svc({ provider: "sso/main", service: "pg", users: [user("shop/a", "pg")] }),
+    svc({ provider: "other/main", service: "pg", users: [user("shop/z", "pg")] }),
+  ]
+  expect(whatElse(list, "sso/main")).toEqual([
+    { id: "docs/x", loses: [], wired: true },
+    { id: "shop/a", loses: ["keycloak", "mongo", "pg", "vault"], wired: false },
+    { id: "shop/b", loses: ["keycloak"], wired: false },
+  ])
+})
+
+test("usersOnce, sharedServicePath, andList", () => {
+  expect(usersOnce(svc({ users: [user("shop/a", "x"), user("shop/a", "y"), user("docs/b", "x")] }))).toEqual(["docs/b", "shop/a"])
+  expect(sharedServicePath("sso/main", "key cloak")).toBe("/shared/sso/main/key%20cloak")
+  expect(andList(["a"])).toBe("a")
+  expect(andList(["a", "b", "c"])).toBe("a, b and c")
 })
 
 test("sharing: providers used, each once; services provided", () => {

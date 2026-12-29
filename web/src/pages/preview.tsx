@@ -21,6 +21,7 @@ import { tildify } from "@/lib/group"
 import { confirmFor, hookLast, providerOf, since, usersOf, usesOf, type Action } from "@/lib/preview-page"
 import { queryClient, useApi } from "@/lib/query"
 import type { PreviewTab } from "@/lib/routes"
+import { sharedServicePath } from "@/lib/shared"
 import { classify } from "@/lib/states"
 import { cn } from "@/lib/utils"
 import { LogsView } from "./logs-view"
@@ -104,7 +105,13 @@ function ServicesTab({ st, unknown }: { st: Status; unknown: boolean }) {
                     </span>
                   )}
                 </RowHead>
-                <Td>{from ? <RefPill to={pagePath(from)}>{from}</RefPill> : <span className="text-muted-foreground">this preview</span>}</Td>
+                <Td>
+                  {from ? (
+                    <RefPill to={sharedServicePath(from, st.shares?.[s.name]?.provider_service || s.name)}>{from}</RefPill>
+                  ) : (
+                    <span className="text-muted-foreground">this preview</span>
+                  )}
+                </Td>
                 <Td mono>
                   {s.url ? (
                     <a href={s.url} target="_blank" rel="noreferrer noopener" className="link block truncate">

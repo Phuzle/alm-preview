@@ -9,6 +9,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/phuzle/alm-preview/internal/state"
 )
@@ -197,6 +198,7 @@ func TestRemoveRefusedWhenChanged(t *testing.T) {
 func TestSharedServicesUnknownAndBreaks(t *testing.T) {
 	e, fake := setupRemove(t)
 	ctx := context.Background()
+	attached := time.Date(2026, 12, 29, 17, 41, 0, 0, time.UTC)
 	err := e.store().Update(func(st *state.State) error {
 		p := st.Previews["hello/a"]
 		p.Services["sso"] = state.Service{ComposeService: "web", Host: "sso.hello.localhost", Shareable: true}
@@ -204,7 +206,7 @@ func TestSharedServicesUnknownAndBreaks(t *testing.T) {
 		// from hello/a: it doesn't offer it.
 		st.Previews["shop/b"] = &state.Preview{ID: "shop/b", Project: "shop", Slug: "b", ComposeProject: "pv-shop-b", Status: "up",
 			Services: map[string]state.Service{"keycloak": {ComposeService: "keycloak", Host: "sso.hello.localhost", Shareable: true}},
-			Shares:   map[string]*state.Share{"keycloak": {Provider: "hello/a", ProviderService: "sso", Stub: "forwarder"}}}
+			Shares:   map[string]*state.Share{"keycloak": {Provider: "hello/a", ProviderService: "sso", Stub: "forwarder", Attached: attached}}}
 		return nil
 	})
 	if err != nil {
@@ -217,6 +219,9 @@ func TestSharedServicesUnknownAndBreaks(t *testing.T) {
 	r := rows[0]
 	if r.State != "running, healthy" || len(r.Users) != 1 || r.Users[0].ID != "shop/b" || len(r.Breaks) != 1 || r.SleepRefused == "" {
 		t.Errorf("%+v", r)
+	}
+	if !r.Users[0].Attached.Equal(attached) {
+		t.Errorf("attached %v, want %v", r.Users[0].Attached, attached)
 	}
 	if !strings.Contains(r.Breaks[0], "shop/b") || !strings.Contains(r.Breaks[0], "keycloak") {
 		t.Errorf("breaks %q", r.Breaks)

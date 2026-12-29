@@ -26,6 +26,9 @@ type SharedUser struct {
 	State     string `json:"state"`      // the consumer's state word
 	Stub      string `json:"stub"`       // forwarder or inert
 	HookError string `json:"hook_error"` // the last on_attach failure
+	// Attached: when it started using the service (its on_attach ran then,
+	// when the provider has one).
+	Attached time.Time `json:"attached,omitzero"`
 }
 
 // SharedService is one shareable service of a provider preview.
@@ -93,7 +96,7 @@ func (e *Env) SharedServices(ctx context.Context) ([]SharedService, error) {
 				if a.ProviderService != n {
 					continue
 				}
-				u := SharedUser{ID: a.Consumer, Service: a.Service, Stub: a.Stub, HookError: a.HookError, State: NotKnown}
+				u := SharedUser{ID: a.Consumer, Service: a.Service, Stub: a.Stub, HookError: a.HookError, Attached: a.Attached, State: NotKnown}
 				if c := st.Previews[a.Consumer]; c != nil {
 					if derr == nil {
 						if ccs, err := e.containersOf(ctx, c.ComposeProject); err == nil {

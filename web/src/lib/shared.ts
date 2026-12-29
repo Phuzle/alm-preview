@@ -41,7 +41,7 @@ export function actions(s: SharedService): { action: SharedAction; disabled: str
 /** The confirm dialog's words for an action: who it affects, by name. */
 export function confirmText(s: SharedService, a: SharedAction): { title: string; body: string; button: string } {
   const users = activeUsers(s)
-  const who = users.length === 0 ? "No preview uses it." : `${users.join(", ")} ${users.length === 1 ? "uses" : "use"} it.`
+  const who = users.length === 0 ? "No preview uses it." : `${andList(users)} ${users.length === 1 ? "uses" : "use"} it.`
   switch (a) {
     case "restart":
       return {
@@ -73,4 +73,52 @@ export function sharing(list: SharedService[] | null | undefined): { uses: Map<s
     }
   }
   return { uses: new Map([...uses].map(([k, v]) => [k, [...v].sort()])), provides }
+}
+
+/** The app's address of one shared service. */
+export const sharedServicePath = (provider: string, service: string) =>
+  `/shared/${provider.split("/").map(encodeURIComponent).join("/")}/${encodeURIComponent(service)}`
+
+/** Shared services grouped by provider, providers and services by name. */
+export function byProvider(list: SharedService[] | null | undefined): { provider: string; services: SharedService[] }[] {
+  const by = new Map<string, SharedService[]>()
+  for (const s of list ?? []) {
+    if (!by.has(s.provider)) by.set(s.provider, [])
+    by.get(s.provider)!.push(s)
+  }
+  return [...by]
+    .sort(([a], [b]) => a.localeCompare(b))
+    .map(([provider, services]) => ({ provider, services: services.slice().sort((a, b) => a.service.localeCompare(b.service)) }))
+}
+
+/** The previews using a service, each once (a preview may use it as two of its services). */
+export function usersOnce(s: SharedService): string[] {
+  return [...new Set((s.users ?? []).map((u) => u.id))].sort()
+}
+
+/** What each preview loses if the provider stops: its services from the
+ * provider, each preview once (wired previews lose their calls to it). */
+export function whatElse(list: SharedService[] | null | undefined, provider: string): { id: string; loses: string[]; wired: boolean }[] {
+  const by = new Map<string, { loses: Set<string>; wired: boolean }>()
+  const get = (id: string) => {
+    if (!by.has(id)) by.set(id, { loses: new Set(), wired: false })
+    return by.get(id)!
+  }
+  for (const s of list ?? []) {
+    if (s.provider !== provider) continue
+    for (const u of s.users ?? []) if (!u.state.startsWith("down")) get(u.id).loses.add(s.service)
+    for (const w of s.wired ?? []) get(w).wired = true
+  }
+  return [...by].sort(([a], [b]) => a.localeCompare(b)).map(([id, v]) => ({ id, loses: [...v.loses].sort(), wired: v.wired }))
+}
+
+/** "a", "a and b", "a, b and c". */
+export function andList(xs: string[]): string {
+  return xs.length <= 1 ? (xs[0] ?? "") : `${xs.slice(0, -1).join(", ")} and ${xs[xs.length - 1]}`
+}
+
+/** A shared service's state word for its pill: asleep wins, not known is "". */
+export function sharedState(s: Pick<SharedService, "state" | "asleep">): string {
+  if (s.asleep) return "sleeping"
+  return serviceLook(s).kind === "unknown" ? "" : s.state
 }

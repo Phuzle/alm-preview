@@ -107,6 +107,7 @@ const previews: Pv[] = [
     memory: "540MiB",
     services: [
       { name: "keycloak", state: "running", health: "healthy", public: true },
+      { name: "vault", state: "running", health: "healthy" },
       { name: "db", state: "running", health: "healthy", internal: true },
     ],
   },
@@ -143,6 +144,7 @@ const shares: Sh[] = [
       { id: "docs-site/old", service: "auth", stub: "inert" },
     ],
   },
+  { provider: "sso/main", service: "vault", users: [{ id: "shop/checkout", service: "vault", stub: "forwarder" }] },
   { provider: "shop/main", service: "api", users: [{ id: "shop/checkout", service: "api", stub: "forwarder" }], wired: ["docs-site/main"] },
   { provider: "shop/search-v2", service: "api", users: [] },
   { provider: "mail/main", service: "mailpit", users: [] },
@@ -748,7 +750,7 @@ function sharedRows() {
         .map((u) => {
           const c = previews.find((x) => x.id === u.id)!
           const state = unknown ? "not known" : u.id === "docs-site/old" ? "down (data kept)" : c.state
-          return { id: u.id, service: u.service, state, stub: u.stub, hook_error: u.hook_error ?? "" }
+          return { id: u.id, service: u.service, state, stub: u.stub, hook_error: u.hook_error ?? "", attached: u.hook_error ? undefined : ago(5_400_000) }
         })
       const live = users.filter((u) => !u.state.startsWith("down"))
       const wired = (sh.wired ?? []).filter((w) => previews.some((x) => x.id === w))
