@@ -1,5 +1,5 @@
 import { ExternalLink, Moon, Play, RotateCcw, ScrollText, Square, Sun, Trash2 } from "lucide-react"
-import { useState } from "react"
+import { useMemo, useState } from "react"
 import { toast } from "sonner"
 import { DataTable, RowHead, RowLink, Td, Th, Tr } from "@/components/app/data-table"
 import { Facts, IconButton, PageHeader, Panel, RefPill, Section, StatePill, Tag, type Fact } from "@/components/app/parts"
@@ -297,6 +297,10 @@ export default function PreviewPage({ project, slug, tab }: { project: string; s
   const stopped = look.kind === "stopped" || look.kind === "down"
   const users = st ? usersOf(st) : []
   const uses = st ? usesOf(st) : []
+  const logServices = useMemo(
+    () => [...(st?.services ?? []), ...(st?.network_only ?? [])].map((s) => ({ name: s.name, state: unknown ? "" : s.state, health: s.health })),
+    [st, unknown],
+  )
   const verbs: Record<Action, string> = { restart: "Restarting", sleep: "Putting to sleep", stop: "Stopping" }
   const act = (a: Action) => (confirmFor(a, id, users) ? setAsk(a) : run(a, verbs[a]))
   const c = ask ? confirmFor(ask, id, users) : null
@@ -426,7 +430,7 @@ export default function PreviewPage({ project, slug, tab }: { project: string; s
             Not known: {status.error.message}
           </div>
         )}
-        {tab === "logs" && <LogsView key={id} id={id} apiPath={path} services={[...(st?.services ?? []), ...(st?.network_only ?? [])].map((s) => s.name)} />}
+        {tab === "logs" && <LogsView key={id} id={id} apiPath={path} services={logServices} resting={sleeping || stopped} />}
         {st && tab === "services" && <ServicesTab st={st} unknown={unknown} />}
         {st && tab === "data" && <DataTab st={st} />}
         {st && tab === "hooks" && <HooksTab st={st} />}

@@ -623,11 +623,62 @@ const sample = {
   db: ["checkpoint complete: wrote 42 buffers", 'autovacuum: table "orders" done', 'FATAL: password authentication failed for user "app"'],
 }
 
+// Services without sample lines say something plain; an unhealthy one fails now and then.
+const plain = ["GET /health 200 2ms", "worker tick: 0 jobs due", "cache hit ratio 0.97", "listening on :8080", "flushed 12 metrics"]
 function line(p: Pv, t: number, i: number) {
-  const names = p.services.map((s) => s.name).filter((n) => n in sample) as (keyof typeof sample)[]
+  const names = p.services.map((s) => s.name)
   const s = names[i % names.length] ?? "web"
-  const texts = sample[s]
+  const svc = p.services.find((x) => x.name === s)
+  const texts: string[] =
+    s in sample ? sample[s as keyof typeof sample] : svc?.health === "unhealthy" ? [...plain, "ERROR health check timed out after 5s"] : plain
   return { s, t: new Date(t).toISOString(), m: texts[Math.floor(i / names.length) % texts.length] }
+}
+
+// A big project for the logs tab: 30 services, a few in trouble (/__mock?big=1).
+const bigNames = [
+  "gateway",
+  "auth",
+  "users",
+  "orders",
+  "cart",
+  "catalog",
+  "search",
+  "inventory",
+  "pricing",
+  "payments",
+  "invoices",
+  "ledger",
+  "notify",
+  "email",
+  "sms",
+  "push",
+  "scheduler",
+  "worker-1",
+  "worker-2",
+  "worker-3",
+  "reports",
+  "exports",
+  "imports",
+  "media",
+  "thumbs",
+  "admin",
+  "web",
+  "api",
+  "db",
+  "cache",
+]
+const bigPreview: Pv = {
+  id: "billing/main",
+  branch: "main",
+  commit: "b16b00b",
+  state: "unhealthy (1)",
+  memory: "2.1GiB",
+  services: bigNames.map((name) => ({
+    name,
+    state: name === "exports" ? "exited" : name === "thumbs" ? "starting" : "running",
+    health: name === "orders" ? "unhealthy" : name === "db" || name === "cache" ? "healthy" : undefined,
+    public: name === "web",
+  })),
 }
 
 function logStream(p: Pv, req: IncomingMessage, res: ServerResponse, url: URL) {
@@ -665,6 +716,13 @@ async function handle(req: IncomingMessage, res: ServerResponse): Promise<boolea
     if (act === "sample") acts = sampleActs()
     if (act === "busy") startAct("wake", "docs-site/new-nav", "extension", 1000, () => ({ message: "docs-site/new-nav is awake" }))
     if (act) activityStale("x")
+    const big = url.searchParams.get("big")
+    if (big) {
+      const at = previews.findIndex((p) => p.id === bigPreview.id)
+      if (big === "1" && at < 0) previews.push(bigPreview)
+      if (big === "0" && at >= 0) previews.splice(at, 1)
+      stale("previews", ["/api/previews", `/api/previews/${bigPreview.id}`])
+    }
     const count = url.searchParams.get("count")
     if (count) {
       const next = count === "sample" ? samplePreviews : count === "1" ? samplePreviews.slice(0, 1) : manyPreviews(Number(count) || 0)

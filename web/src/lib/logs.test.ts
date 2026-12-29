@@ -38,6 +38,21 @@ describe("LogBuffer", () => {
     expect(b.dropped).toBe(1)
     expect(b.lastRaw).toBe("2026-12-27T10:00:04Z")
   })
+  test("counts error lines per service, past what it drops, not repeats", () => {
+    const b = new LogBuffer(2)
+    b.add({ s: "api", t: "2026-12-27T10:00:01Z", m: "ERROR one" })
+    b.add({ s: "api", t: "2026-12-27T10:00:02Z", m: "ok" })
+    b.add({ s: "db", t: "2026-12-27T10:00:03Z", m: "FATAL two" })
+    const before = b.errorsBy
+    b.resume("Reconnected")
+    b.add({ s: "db", t: "2026-12-27T10:00:03Z", m: "FATAL two" }) // a repeat from the resume
+    b.add({ s: "web", t: "2026-12-27T10:00:04Z", m: "0 errors" })
+    expect(b.errorsBy).toEqual({ api: 1, db: 1 })
+    expect(b.errorsBy).toBe(before) // unchanged: the same object
+    b.add({ s: "api", t: "2026-12-27T10:00:05Z", m: "panic: three" })
+    expect(b.errorsBy).toEqual({ api: 2, db: 1 })
+    expect(b.dropped).toBeGreaterThan(0)
+  })
   test("drops what a resume sends again", () => {
     const b = new LogBuffer()
     b.add({ s: "web", t: "2026-12-27T10:00:01Z", m: "one" })

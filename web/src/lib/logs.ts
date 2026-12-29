@@ -56,6 +56,9 @@ export class LogBuffer {
   lastTime = "" // timeKey of the newest line
   lastRaw = "" // its time as Docker wrote it, for ?since=
   dropped = 0 // lines dropped off the top to stay at MAX_LINES
+  /** Error lines per service since the buffer began; dropping old lines
+   * keeps them counted. A new object on each change. */
+  errorsBy: Record<string, number> = {}
 
   private max: number
   constructor(max = MAX_LINES) {
@@ -83,6 +86,7 @@ export class LogBuffer {
       while (i > 0 && this.lines[i - 1].key > time) i--
     }
     this.lines.splice(i, 0, line)
+    if (line.error) this.errorsBy = { ...this.errorsBy, [service]: (this.errorsBy[service] ?? 0) + 1 }
     if (time > this.lastTime) {
       this.lastTime = time
       this.lastRaw = ev.t ?? ""
@@ -117,6 +121,7 @@ export class LogBuffer {
     this.lastTime = ""
     this.lastRaw = ""
     this.dropped = 0
+    this.errorsBy = {}
     this.resuming = false
   }
 }

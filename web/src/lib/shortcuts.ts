@@ -16,6 +16,7 @@ export const shortcuts: Shortcut[] = [
   { keys: ["N"], what: "New preview" },
   { keys: ["?"], what: "Show these shortcuts" },
   { keys: ["Space"], what: "Pause or follow the logs", where: "Logs" },
+  { keys: ["[", "]"], what: "Previous or next service", where: "Logs" },
   { keys: ["Esc"], what: "Leave a search box, close a dialog" },
 ]
 
