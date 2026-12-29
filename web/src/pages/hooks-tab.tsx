@@ -116,7 +116,7 @@ function RunRow({ r, open, onToggle }: { r: HookRun; open: boolean; onToggle: ()
       {open && (
         <tr id={`out-${r.id}`}>
           <td colSpan={4} style={{ height: "auto", padding: 0 }}>
-            <div className="bg-logs px-5 py-3">
+            <div className="sticky left-0 max-w-[calc(100vw-2.5rem)] bg-logs px-5 py-3 sm:max-w-none">
               {r.error && <p className="m-0 mb-2 text-xs text-red-700 dark:text-red-300">{r.error}</p>}
               {r.output ? (
                 <pre
