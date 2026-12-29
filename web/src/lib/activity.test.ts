@@ -1,5 +1,21 @@
 import { expect, test } from "bun:test"
-import { ago, describe as words, duration, isShared, shortTarget, split, took, who } from "./activity"
+import {
+  action,
+  activityPath,
+  ago,
+  choices,
+  describe as words,
+  duration,
+  filterActivity,
+  isShared,
+  kindLabel,
+  readFilter,
+  shortTarget,
+  split,
+  took,
+  who,
+} from "./activity"
+import type { Activity } from "./api-types"
 
 test("describe", () => {
   expect(words({ kind: "wake", target: "shop/payments", outcome: "running" }, true)).toBe("Waking payments…")
@@ -36,4 +52,44 @@ test("split and who", () => {
   expect(who("robot")).toBe("by robot")
   expect(isShared("shared-wake")).toBe(true)
   expect(isShared("start")).toBe(false)
+})
+
+const act = (id: string, kind: string, target: string, outcome: string, started: string): Activity => ({ id, kind, target, outcome, started, who: "app" })
+
+test("action is the verb alone", () => {
+  expect(action({ kind: "wake", outcome: "running" })).toBe("Waking")
+  expect(action({ kind: "wake", outcome: "ok" })).toBe("Woke")
+  expect(action({ kind: "sleep", outcome: "failed" })).toBe("Couldn't put to sleep")
+  expect(action({ kind: "use", outcome: "ok" })).toBe("Switched")
+  expect(action({ kind: "shared-restart", outcome: "ok" })).toBe("Restarted")
+  expect(action({ kind: "import", outcome: "ok", title: "Import a dump" })).toBe("Import a dump")
+  expect(action({ kind: "import", outcome: "ok" })).toBe("import")
+})
+
+test("kindLabel", () => {
+  expect(kindLabel("wake")).toBe("Wake")
+  expect(kindLabel("use")).toBe("Switch")
+  expect(kindLabel("shared-sleep")).toBe("Shared service: sleep")
+  expect(kindLabel("shared")).toBe("Shared service: change")
+})
+
+test("filters read from the URL and keep running entries first, then newest", () => {
+  const f = readFilter(new URLSearchParams("kind=wake&preview=shop%2Fa&failed=1"))
+  expect(f).toEqual({ kind: "wake", preview: "shop/a", failed: true })
+  expect(readFilter(new URLSearchParams(""))).toEqual({ kind: "", preview: "", failed: false })
+  const all = [
+    act("1", "wake", "shop/a", "ok", "2026-12-29T10:00:00Z"),
+    act("2", "wake", "shop/a", "failed", "2026-12-29T11:00:00Z"),
+    act("3", "stop", "shop/b", "running", "2026-12-29T09:00:00Z"),
+    act("4", "wake", "shop/b", "ok", "2026-12-29T12:00:00Z"),
+  ]
+  expect(filterActivity(all, { kind: "", preview: "", failed: false }).map((a) => a.id)).toEqual(["3", "4", "2", "1"])
+  expect(filterActivity(all, f).map((a) => a.id)).toEqual(["2"])
+  expect(filterActivity(all, { kind: "wake", preview: "", failed: false }).map((a) => a.id)).toEqual(["4", "2", "1"])
+  expect(filterActivity(null, f)).toEqual([])
+  expect(choices(all)).toEqual({ kinds: ["stop", "wake"], previews: ["shop/a", "shop/b"] })
+})
+
+test("activityPath opens the row", () => {
+  expect(activityPath("a b")).toBe("/activity?a=a%20b")
 })

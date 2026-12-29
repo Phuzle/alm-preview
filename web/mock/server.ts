@@ -236,6 +236,37 @@ function sampleActs(): Act[] {
       outcome: "ok",
       message: "shop/main is awake",
     },
+    {
+      id: "s5",
+      kind: "shared-restart",
+      target: "sso/main keycloak",
+      who: "app",
+      started: ago(7_200_000),
+      finished: ago(7_170_000),
+      outcome: "ok",
+      message: "keycloak restarted; 2 previews reattached",
+    },
+    {
+      id: "s6",
+      kind: "use",
+      target: "shop/search-v2",
+      who: "cli",
+      started: ago(5_400_000),
+      finished: ago(5_399_000),
+      outcome: "ok",
+      message: "shop.localhost now serves shop/search-v2",
+    },
+    {
+      id: "s7",
+      kind: "import",
+      target: "billing/main",
+      title: "Import a database dump",
+      who: "cli",
+      started: ago(26 * 3_600_000),
+      finished: ago(26 * 3_600_000 - 95_000),
+      outcome: "failed",
+      error: "pg_restore: error: input file appears to be a text format dump",
+    },
   ]
 }
 acts = sampleActs()

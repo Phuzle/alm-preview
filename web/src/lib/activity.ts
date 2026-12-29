@@ -83,5 +83,52 @@ export function split(entries: Activity[] | null | undefined): { running: Activi
   return { running, done }
 }
 
-/** The address of one entry on the Activity page. */
-export const activityPath = (id: string) => `/activity#a-${encodeURIComponent(id)}`
+/** The address of one entry on the Activity page: it opens that row. */
+export const activityPath = (id: string) => `/activity?a=${encodeURIComponent(id)}`
+
+/** The entry's verb alone, for the table's What column: "Waking", "Woke",
+ * "Couldn't wake". */
+export function action(a: Pick<Activity, "kind" | "outcome" | "title">): string {
+  const known = verbs[a.kind]
+  if (!known) return a.title || a.kind
+  const v = a.outcome === "running" ? known[0] : a.outcome === "failed" ? known[2] : known[1]
+  // "Couldn't put to sleep shared service" reads fine; drop the noun the Preview column shows.
+  return v.replace(/ shared service$/, "").replace(/ to$/, "")
+}
+
+/** A kind as a filter choice: "Wake", "Shared service: restart". */
+export function kindLabel(kind: string): string {
+  const shared = kind.startsWith("shared-") ? kind.slice(7) : kind === "shared" ? "change" : ""
+  const word = shared || kind
+  const label = word === "use" ? "Switch" : word.charAt(0).toUpperCase() + word.slice(1)
+  return shared ? `Shared service: ${label.toLowerCase()}` : label
+}
+
+export interface ActivityFilter {
+  kind: string // "" for all
+  preview: string // a target, "" for all
+  failed: boolean
+}
+
+/** The filter from the page's URL. */
+export function readFilter(q: URLSearchParams): ActivityFilter {
+  return { kind: q.get("kind") ?? "", preview: q.get("preview") ?? "", failed: q.get("failed") === "1" }
+}
+
+/** The entries the filter keeps: running ones first, then newest first. */
+export function filterActivity(entries: Activity[] | null | undefined, f: ActivityFilter): Activity[] {
+  return (entries ?? [])
+    .filter((a) => (!f.kind || a.kind === f.kind) && (!f.preview || a.target === f.preview) && (!f.failed || a.outcome === "failed"))
+    .sort((a, b) => Number(b.outcome === "running") - Number(a.outcome === "running") || b.started.localeCompare(a.started))
+}
+
+/** The kinds and targets present, sorted, for the filter menus. */
+export function choices(entries: Activity[] | null | undefined): { kinds: string[]; previews: string[] } {
+  const kinds = new Set<string>()
+  const previews = new Set<string>()
+  for (const a of entries ?? []) {
+    kinds.add(a.kind)
+    if (a.target) previews.add(a.target)
+  }
+  return { kinds: [...kinds].sort(), previews: [...previews].sort() }
+}
