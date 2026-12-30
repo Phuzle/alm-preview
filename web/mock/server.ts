@@ -10,6 +10,7 @@
 //             | remove-fails (the remove runs and fails)
 // and add activity: /__mock?activity=busy (a wake running) | empty | sample
 // Data: /__mock?data=sizing (Docker's volumes not read yet) | sized
+// Doctor: /__mock?doctor=clean (nothing to look at) | sample
 // Actions run for a few seconds as activity, with progress lines; a code
 // from "Pair another" is redeemed by a pretend browser after 8 s.
 import type { IncomingMessage, ServerResponse } from "node:http"
@@ -807,6 +808,8 @@ async function handle(req: IncomingMessage, res: ServerResponse): Promise<boolea
   const url = new URL(req.url ?? "/", "http://mock")
   const path = url.pathname
   if (path === "/__mock") {
+    const doc = url.searchParams.get("doctor")
+    if (doc) doctorClean = doc === "clean"
     const data = url.searchParams.get("data")
     if (data) sizing = data === "sizing"
     const act = url.searchParams.get("activity")
@@ -937,6 +940,7 @@ async function handle(req: IncomingMessage, res: ServerResponse): Promise<boolea
   }
   if (path === "/api/routes" && method === "GET") return (json(res, 200, routes), true)
   if (path === "/api/data" && method === "GET") return (json(res, 200, storeList()), true)
+  if (path === "/api/doctor" && method === "GET") return (json(res, 200, doctorReport(url.searchParams.get("fresh") === "1")), true)
   if (path === "/api/routes/resolve" && method === "GET") {
     const r = resolve(url.searchParams.get("url") ?? "", url.searchParams.getAll("header"))
     return (json(res, "error" in r ? 400 : 200, r), true)
@@ -1108,6 +1112,82 @@ function storeList() {
   return {
     stores: all.filter((s) => !s.owner || s.owner_down || has(s.owner)),
     ...(sizing ? {} : { sized_at: ago(3 * 60_000) }),
+  }
+}
+
+// The Doctor page (T-13): this Mac's checks, and a finding of each kind
+// with the words internal/preview/findings.go gives them.
+let doctorClean = false
+let doctorChecked = Date.now() - 40_000
+function doctorReport(fresh: boolean) {
+  if (fresh) doctorChecked = Date.now()
+  const has = (id: string) => previews.some((p) => p.id === id)
+  type Touch = { id: string; detail: string; link?: string; command?: string; gone?: boolean }
+  const listed: { cause: string; title: string; status: string; why: string; fix: string; command?: string; action?: string; previews: Touch[] }[] = [
+    {
+      cause: "hook-failed",
+      title: "A hook failed",
+      status: "fail",
+      why: "A manifest hook failed on its last run, so what it sets up (a database, a redirect URI) may be missing.",
+      fix: "Fix the hook's cause, then bring the preview up again",
+      command: "alm pv up",
+      previews: [{ id: "shop/checkout", detail: "on_attach of keycloak on sso/main: exit 22 (401 Unauthorized)", link: "/p/sso/main/hooks" }],
+    },
+    {
+      cause: "port-taken",
+      title: "Port already in use",
+      status: "fail",
+      why: "Its last up couldn't bind a host port that something else holds.",
+      fix: "Free the port, or give the service a port_env so Docker picks one",
+      action: "start",
+      previews: [{ id: "shop/legacy-cart", detail: "Bind for 0.0.0.0:5432 failed: port is already allocated", link: "/p/shop/legacy-cart/logs" }],
+    },
+    {
+      cause: "folder-gone",
+      title: "Folder or branch gone",
+      status: "warn",
+      why: "The checkout it came from was deleted or its branch removed; it can't come up again.",
+      fix: "Remove it (gc removes them all, data included)",
+      command: "alm pv gc",
+      action: "remove",
+      previews: [
+        { id: "docs-site/old", detail: "folder is gone" },
+        { id: "shop/search-v2", detail: "branch search-v2 is gone" },
+      ],
+    },
+    {
+      cause: "orphan-data",
+      title: "Data nobody owns",
+      status: "warn",
+      why: "Volumes left by previews that are gone take disk space, and no remove will delete them.",
+      fix: "Look at them on the Data page, then delete what you don't need",
+      action: "data",
+      previews: [{ id: "pv-shop-old-cart", detail: "1 volume · 1.4 GB", link: "/data?q=pv-shop-old-cart", gone: true }],
+    },
+    {
+      cause: "untrusted",
+      title: "Manifest changed since it was approved",
+      status: "warn",
+      why: "Its manifest's start, env, hooks or overrides changed; until it's approved again, up refuses and hooks don't run.",
+      fix: "Look at the change and approve it",
+      command: "alm pv trust FOLDER",
+      previews: [{ id: "docs-site/main", detail: "its manifest changed since it was approved", command: "alm pv trust ~/code/docs-site" }],
+    },
+  ]
+  const findings = listed.map((f) => ({ ...f, previews: f.previews.filter((t) => t.gone || has(t.id)) })).filter((f) => f.previews.length > 0)
+  return {
+    checked: new Date(doctorChecked).toISOString(),
+    machine: [
+      { name: "docker", status: "ok", detail: "server 27.3.1" },
+      {
+        name: "docker compose",
+        status: doctorClean ? "ok" : "warn",
+        detail: doctorClean ? "2.29.1" : "2.23.0: shared services need 2.24 or later (for !reset in the generated override)",
+      },
+      { name: "alm proxy", status: "ok", detail: "running" },
+      { name: "certificate", status: "ok", detail: "alm's CA is set up" },
+    ],
+    findings: doctorClean ? [] : findings,
   }
 }
 

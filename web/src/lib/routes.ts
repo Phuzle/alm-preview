@@ -10,6 +10,7 @@ export type Route =
   | { page: "routing" }
   | { page: "data" }
   | { page: "store"; id: string }
+  | { page: "doctor" }
   | { page: "activity" }
   | { page: "settings" }
   | { page: "notfound" }
@@ -34,6 +35,7 @@ export function match(pathname: string): Route {
     if (parts[0] === "shared") return { page: "shared" }
     if (parts[0] === "routing") return { page: "routing" }
     if (parts[0] === "data") return { page: "data" }
+    if (parts[0] === "doctor") return { page: "doctor" }
     if (parts[0] === "activity") return { page: "activity" }
     if (parts[0] === "settings") return { page: "settings" }
   }

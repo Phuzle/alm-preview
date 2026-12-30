@@ -2,6 +2,7 @@ package preview
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"io"
 	"os"
@@ -294,18 +295,23 @@ type HookInfo struct {
 	Ran  time.Time `json:"ran,omitzero"` // on_create: when it last ran to the end
 }
 
-// hooksOf reads p's manifest for its hooks, in manifest.HookNames order.
-// Only listed here, not run, so trust doesn't matter; a manifest that
-// can't be read gives none.
-func hooksOf(p *state.Preview) []HookInfo {
+// manifestOf loads the manifest p came up with, from where it was then.
+func manifestOf(p *state.Preview) (*manifest.Manifest, error) {
 	if p.Manifest == "" {
-		return nil
+		return nil, errors.New("no manifest recorded")
 	}
 	src := "repo"
 	if !strings.HasPrefix(p.Manifest, p.Dir+string(filepath.Separator)) {
 		src = "local"
 	}
-	m, err := manifest.Load(p.Manifest, p.Dir, src)
+	return manifest.Load(p.Manifest, p.Dir, src)
+}
+
+// hooksOf reads p's manifest for its hooks, in manifest.HookNames order.
+// Only listed here, not run, so trust doesn't matter; a manifest that
+// can't be read gives none.
+func hooksOf(p *state.Preview) []HookInfo {
+	m, err := manifestOf(p)
 	if err != nil {
 		return nil
 	}

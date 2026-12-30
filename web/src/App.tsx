@@ -20,6 +20,7 @@ const RoutingPage = lazy(() => import("@/pages/routing"))
 const ActivityPage = lazy(() => import("@/pages/activity"))
 const DataPage = lazy(() => import("@/pages/data"))
 const StorePage = lazy(() => import("@/pages/store"))
+const DoctorPage = lazy(() => import("@/pages/doctor"))
 const SettingsPage = lazy(() => import("@/pages/settings"))
 // The shared parts with sample data, for whoever builds a page (dev only).
 const PartsPage = import.meta.env.DEV ? lazy(() => import("@/pages/parts")) : null
@@ -30,6 +31,7 @@ const titles: Record<string, string> = {
   shared: "Shared",
   routing: "Routing",
   data: "Data",
+  doctor: "Doctor",
   activity: "Activity",
   settings: "Settings",
   notfound: "Not found",
@@ -73,6 +75,8 @@ function Page() {
       return <DataPage />
     case "store":
       return <StorePage id={route.id} />
+    case "doctor":
+      return <DoctorPage />
     case "settings":
       return <SettingsPage />
     default:

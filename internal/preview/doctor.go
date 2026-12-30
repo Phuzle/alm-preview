@@ -88,6 +88,17 @@ type Check struct {
 
 // Doctor checks Docker, alm's proxy and the manifest of dir.
 func (e *Env) Doctor(ctx context.Context, dir string) []Check {
+	cs := MachineChecks(ctx)
+	add := func(name, status, detail string) { cs = append(cs, Check{name, status, detail}) }
+
+	e.doctorManifest(ctx, dir, add)
+	e.doctorState(add)
+	return cs
+}
+
+// MachineChecks are the checks of this Mac: Docker, Compose, alm and its
+// proxy and certificate.
+func MachineChecks(ctx context.Context) []Check {
 	var cs []Check
 	add := func(name, status, detail string) { cs = append(cs, Check{name, status, detail}) }
 
@@ -125,6 +136,10 @@ func (e *Env) Doctor(ctx context.Context, dir string) []Check {
 		}
 	}
 
+	return cs
+}
+
+func (e *Env) doctorManifest(ctx context.Context, dir string, add func(name, status, detail string)) {
 	m, err := manifest.Find(dir, e.Home)
 	switch {
 	case errors.Is(err, manifest.ErrNotFound):
@@ -178,6 +193,9 @@ func (e *Env) Doctor(ctx context.Context, dir string) []Check {
 		}
 	}
 
+}
+
+func (e *Env) doctorState(add func(name, status, detail string)) {
 	if st, err := e.store().Load(); err != nil {
 		add("state", "fail", err.Error())
 	} else {
@@ -193,7 +211,6 @@ func (e *Env) Doctor(ctx context.Context, dir string) []Check {
 			add("state", "ok", fmt.Sprintf("%d preview(s)", len(st.Previews)))
 		}
 	}
-	return cs
 }
 
 func contains(xs []string, x string) bool {

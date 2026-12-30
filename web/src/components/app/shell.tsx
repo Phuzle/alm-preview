@@ -3,7 +3,7 @@
 // menu; under 640 px the sections move to a bottom tab bar. Content is
 // centred, at most 1180 px wide, over a soft indigo halo.
 
-import { Activity, Boxes, Database, Keyboard, Monitor, Moon, MoreHorizontal, Plus, Search, Settings, Share2, Signpost, Sun } from "lucide-react"
+import { Activity, Boxes, Database, Keyboard, Monitor, Moon, MoreHorizontal, Plus, Search, Settings, Share2, Signpost, Stethoscope, Sun } from "lucide-react"
 import { useEffect, useMemo, useState, type ReactNode } from "react"
 import {
   DropdownMenu,
@@ -17,6 +17,7 @@ import {
 } from "@/components/ui/dropdown-menu"
 import { Kbd } from "@/components/ui/kbd"
 import type { Settings as SettingsT, SharedService, Snapshot } from "@/lib/api-types"
+import { troubleCount, type DoctorReport } from "@/lib/doctor"
 import { jumpItems, type JumpAction, type JumpItem } from "@/lib/jump"
 import { useLive } from "@/lib/live-context"
 import { queryClient, useApi } from "@/lib/query"
@@ -38,13 +39,21 @@ interface SectionLink {
   icon: ReactNode
 }
 
-// Doctor joins when its page exists (T-13).
 const sections: SectionLink[] = [
   { key: "previews", to: "/", label: "Previews", icon: <Boxes /> },
   { key: "shared", to: "/shared", label: "Shared", icon: <Share2 /> },
   { key: "routing", to: "/routing", label: "Routing", icon: <Signpost /> },
   { key: "data", to: "/data", label: "Data", icon: <Database /> },
+  { key: "doctor", to: "/doctor", label: "Doctor", icon: <Stethoscope /> },
 ]
+
+/** Doctor's dot: it has something to say. */
+function DoctorDot({ section }: { section: string }) {
+  const r = useApi<DoctorReport>("/api/doctor")
+  const n = troubleCount(r.data)
+  if (section !== "doctor" || n === 0) return null
+  return <span aria-label={`${n} to look at`} className="ml-1.5 inline-block size-[7px] rounded-full bg-amber-500 align-middle dark:bg-amber-400" />
+}
 
 function sectionOf(pathname: string): string | null {
   if (pathname === "/" || pathname.startsWith("/p/")) return "previews"
@@ -194,6 +203,7 @@ export function Shell({ children }: { children: ReactNode }) {
             {sections.map((s) => (
               <Link key={s.key} to={s.to} aria-current={section === s.key ? "page" : undefined} className="seg">
                 {s.label}
+                <DoctorDot section={s.key} />
               </Link>
             ))}
           </nav>
@@ -234,10 +244,13 @@ export function Shell({ children }: { children: ReactNode }) {
             key={s.key}
             to={s.to}
             aria-current={section === s.key ? "page" : undefined}
-            className="flex min-w-20 flex-col items-center gap-1 rounded-xl px-3 py-1.5 text-[11px] text-muted-foreground no-underline aria-[current=page]:bg-foreground/8 aria-[current=page]:text-foreground [&>svg]:size-5"
+            className="flex min-w-0 flex-1 flex-col items-center gap-1 rounded-xl px-1 py-1.5 text-[11px] text-muted-foreground no-underline aria-[current=page]:bg-foreground/8 aria-[current=page]:text-foreground [&>svg]:size-5"
           >
             {s.icon}
-            {s.label}
+            <span>
+              {s.label}
+              <DoctorDot section={s.key} />
+            </span>
           </Link>
         ))}
       </nav>

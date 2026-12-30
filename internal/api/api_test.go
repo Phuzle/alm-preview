@@ -40,6 +40,10 @@ func (f *fake) List(ctx context.Context, memory bool) ([]preview.Row, error) {
 	defer f.mu.Unlock()
 	return append([]preview.Row{}, f.rows...), nil
 }
+func (f *fake) Doctor(ctx context.Context, fresh bool) (*preview.DoctorReport, error) {
+	f.log(fmt.Sprintf("doctor fresh=%v", fresh))
+	return &preview.DoctorReport{Machine: []preview.Check{{Name: "docker", Status: "ok"}}, Findings: []preview.Finding{{Cause: "folder-gone", Status: "warn", Previews: []preview.Touch{{ID: "hello/b"}}}}}, nil
+}
 func (f *fake) Stores(ctx context.Context) (*preview.StoreList, error) {
 	f.log("stores")
 	return &preview.StoreList{Stores: []preview.Store{{ID: "volume:pv-hello-a_data", Name: "pv-hello-a_data", Kind: "volume", Owner: "hello/a", Removal: "deleted"}}}, nil
@@ -249,6 +253,20 @@ func TestPairing(t *testing.T) {
 	toks, _ := pairing.Store{Home: s.Pairing.Home}.List()
 	if len(toks) != 1 || toks[0].Origin != ext {
 		t.Fatalf("tokens %+v", toks)
+	}
+}
+
+func TestDoctor(t *testing.T) {
+	s, f, ts := setup(t)
+	tok := pair(t, s, ts)
+	st, m := do(t, ts, req{path: "/api/doctor", origin: ext, token: tok})
+	fs, _ := m["findings"].([]any)
+	if st != 200 || len(fs) != 1 || fs[0].(map[string]any)["cause"] != "folder-gone" {
+		t.Fatalf("GET /api/doctor: %d %v", st, m)
+	}
+	do(t, ts, req{path: "/api/doctor?fresh=1", origin: ext, token: tok})
+	if !slices.Contains(f.calls, "doctor fresh=false") || !slices.Contains(f.calls, "doctor fresh=true") {
+		t.Errorf("calls %v", f.calls)
 	}
 }
 
