@@ -144,6 +144,10 @@ services:
     skip_with: [keycloak-db]         # services only it needs: inert stubs too
     consume_env:                     # extra env for compose while shared
       OIDC_INTERNAL: "{{shared.internal}}"
+  pg:
+    container_port: 5432
+    data:                            # what it keeps in the shared one (Data page)
+      - {kind: postgres, name: "shop_{{preview.key}}"}
   api: {container_port: 9000, public_names: true}
 env:
   OIDC_ISSUER: "{{url.keycloak}}/realms/shop"   # the shared one's URL while shared
@@ -180,6 +184,15 @@ alm pv up --unshare keycloak                      # its own copy again
   mounted at `/etc/alm-preview/ca.pem`, named by `ca_env` when set. Otherwise
   Docker resolves `*.localhost` to the container itself.
 - Shares are remembered: a later `up` keeps them until `--unshare`.
+- `data:` on a consumer's service names what it keeps inside the shared one,
+  for the dashboard's Data page: a list of `{kind, name}`, where kind is
+  `postgres`, `mysql`, `mongo`, `clickhouse`, `redis` or `vault` and name is a
+  template like `consume_env`'s (`shop_{{preview.key}}`,
+  `secret/shop/{{preview.slug}}`). Without it, `up` guesses from database URLs
+  in `consume_env` (`postgres://…/shop_a` is the database `shop_a`), and the
+  page says it guessed. Each `up` records what it finds; the record stays
+  until the preview is removed with its data, when its `on_purge` runs. It
+  names no code, so it isn't part of trust, and `alm pv init` doesn't draft it.
 - **Hooks** belong to the provider and are covered by trust. `on_attach` runs
   after a consumer's `up`, and again for every attached consumer whenever the
   provider is brought up or started, since a recreated provider may have lost
@@ -459,6 +472,16 @@ shortcuts on or off (`/` search, `N` new preview, `?` the list of shortcuts),
 the paired browsers and a link to Shared services. Theme, banner and
 shortcuts are kept by the API in `settings.json`, so the extension's popup
 shares them.
+
+Data (`/data`) lists every place previews keep data: their volumes, the
+volumes left by previews that are gone, and what they keep in shared services
+(from `data:`, or guessed from `consume_env`), with sizes and what removing
+the owner with its data does to each (deleted, `on_purge` runs, or kept). It
+groups them by preview, or by where they live (`/data?view=place`); each has
+a page (`/data/ID`). Sizes come from `docker system df -v`, which is slow,
+so the service reads it in the background at most every five minutes and
+after an action; until the first read the page shows no sizes. Shared
+services' databases have no size.
 
 Long actions (start, stop, restart, sleep, wake, use) run in the service, not
 in the request: closing the dashboard or the popup doesn't stop one. Each is

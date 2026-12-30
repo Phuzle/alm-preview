@@ -9,6 +9,7 @@
 //             | plan-changed (a remove is refused: the list changed)
 //             | remove-fails (the remove runs and fails)
 // and add activity: /__mock?activity=busy (a wake running) | empty | sample
+// Data: /__mock?data=sizing (Docker's volumes not read yet) | sized
 // Actions run for a few seconds as activity, with progress lines; a code
 // from "Pair another" is redeemed by a pretend browser after 8 s.
 import type { IncomingMessage, ServerResponse } from "node:http"
@@ -806,6 +807,8 @@ async function handle(req: IncomingMessage, res: ServerResponse): Promise<boolea
   const url = new URL(req.url ?? "/", "http://mock")
   const path = url.pathname
   if (path === "/__mock") {
+    const data = url.searchParams.get("data")
+    if (data) sizing = data === "sizing"
     const act = url.searchParams.get("activity")
     if (act === "empty") acts = []
     if (act === "sample") acts = sampleActs()
@@ -933,6 +936,7 @@ async function handle(req: IncomingMessage, res: ServerResponse): Promise<boolea
     return true
   }
   if (path === "/api/routes" && method === "GET") return (json(res, 200, routes), true)
+  if (path === "/api/data" && method === "GET") return (json(res, 200, storeList()), true)
   if (path === "/api/routes/resolve" && method === "GET") {
     const r = resolve(url.searchParams.get("url") ?? "", url.searchParams.getAll("header"))
     return (json(res, "error" in r ? 400 : 200, r), true)
@@ -1050,6 +1054,61 @@ function startAction(kind: string, target: string, title: string, ms: number, fn
   const a = startAct(kind, target, "app", Math.max(1, Math.round(ms / 1200)), fn)
   a.title = title
   return a.id
+}
+
+// The Data page (T-12): volumes of three projects' previews, one left by a
+// removed preview, and areas in shared services, named or guessed.
+const GB = 1_000_000_000
+const MB = 1_000_000
+let sizing = false // /__mock?data=sizing: Docker's volumes not read yet
+function storeList() {
+  const has = (id: string) => previews.some((p) => p.id === id)
+  const vol = (name: string, owner: string, size: number, extra: object = {}) => ({
+    id: `volume:${name}`,
+    name,
+    kind: "volume",
+    key: name.split("_").at(-1),
+    ...(owner ? { owner, removal: "deleted" } : { removal: "none" }),
+    ...(sizing ? {} : { size: Math.round(size) }),
+    ...extra,
+  })
+  const drop = "./scripts/drop-shared-db.sh"
+  const area = (kind: string, provider: string, service: string, name: string, owner: string, purge?: string, extra: object = {}) => ({
+    id: `${kind}:${provider}:${service}:${name}`,
+    name,
+    kind,
+    owner,
+    provider,
+    service,
+    ...(has(provider) ? {} : { provider_gone: true }),
+    ...(purge ? { removal: "on_purge", purge } : { removal: "kept" }),
+    since: ago(6 * 86_400_000),
+    ...extra,
+  })
+  const all: { id: string; owner?: string; owner_down?: boolean }[] = [
+    vol("pv-shop-checkout_data", "shop/checkout", 340 * MB),
+    vol("pv-shop-checkout_db", "shop/checkout", 1.2 * GB),
+    vol("pv-shop-main_data", "shop/main", 880 * MB),
+    vol("pv-shop-main_pg", "shop/main", 2.1 * GB),
+    vol("pv-shop-search-v2_data", "shop/search-v2", 120 * MB),
+    vol("pv-sso-main_keycloak-db", "sso/main", 410 * MB),
+    vol("pv-sso-main_vault", "sso/main", 18 * MB),
+    vol("pv-docs-site-main_data", "docs-site/main", 64 * MB),
+    vol("pv-docs-site-main_mongo", "docs-site/main", 230 * MB),
+    vol("pv-mail-main_mailpit", "mail/main", 9 * MB),
+    vol("pv-docs-site-old_data", "docs-site/old", 0, { owner_down: true }), // removed without its data
+    ...(sizing ? [] : [vol("pv-shop-old-cart_db", "", 1.4 * GB, { owner_gone: "pv-shop-old-cart" })]),
+    area("postgres", "shop/main", "pg", "shop_checkout", "shop/checkout", drop),
+    area("postgres", "shop/main", "pg", "shop_search_v2", "shop/search-v2", drop),
+    area("clickhouse", "shop/main", "events", "events_checkout", "shop/checkout", undefined, { guessed: true }),
+    area("mongo", "docs-site/main", "content", "docs_new_nav", "docs-site/new-nav", undefined, { guessed: true }),
+    area("vault", "sso/main", "vault", "secret/shop/checkout", "shop/checkout", drop),
+    area("vault", "sso/main", "vault", "secret/shop/search-v2", "shop/search-v2", drop),
+  ]
+  return {
+    stores: all.filter((s) => !s.owner || s.owner_down || has(s.owner)),
+    ...(sizing ? {} : { sized_at: ago(3 * 60_000) }),
+  }
 }
 
 function sharedRows() {

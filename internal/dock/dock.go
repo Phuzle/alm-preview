@@ -296,6 +296,69 @@ func VolumeSizes(ctx context.Context) map[string]string {
 	return out
 }
 
+// VolumeInfo is one volume, from VolumeList.
+type VolumeInfo struct {
+	Name    string
+	Size    string // as docker prints it (2.04GB); "" when it didn't say
+	Project string // the compose project that made it, if any
+	Key     string // its compose volume key, if any
+}
+
+// VolumeList lists every volume with its size and compose labels. It is
+// the slow call VolumeSizes makes: callers keep its answer (Cache).
+func VolumeList(ctx context.Context) ([]VolumeInfo, error) {
+	ctx, cancel := context.WithTimeout(ctx, time.Minute)
+	defer cancel()
+	s, err := run(ctx, "system", "df", "-v", "--format", "{{json .Volumes}}")
+	if err != nil {
+		return nil, err
+	}
+	return parseVolumeList(s)
+}
+
+func parseVolumeList(s string) ([]VolumeInfo, error) {
+	var vols []struct{ Name, Size, Labels string }
+	if err := json.Unmarshal([]byte(strings.TrimSpace(s)), &vols); err != nil {
+		return nil, fmt.Errorf("docker system df: %w", err)
+	}
+	out := make([]VolumeInfo, 0, len(vols))
+	for _, v := range vols {
+		vi := VolumeInfo{Name: v.Name}
+		if _, ok := ParseSize(v.Size); ok {
+			vi.Size = v.Size
+		}
+		for _, kv := range strings.Split(v.Labels, ",") {
+			k, val, _ := strings.Cut(kv, "=")
+			switch k {
+			case ProjectLabel:
+				vi.Project = val
+			case VolumeLabel:
+				vi.Key = val
+			}
+		}
+		out = append(out, vi)
+	}
+	return out, nil
+}
+
+// sizeUnits are docker's (decimal) size units.
+var sizeUnits = map[string]float64{"B": 1, "kB": 1e3, "KB": 1e3, "MB": 1e6, "GB": 1e9, "TB": 1e12, "PB": 1e15}
+
+// ParseSize reads a size as docker prints it (2.04GB, 0B, 512kB) in bytes.
+func ParseSize(s string) (int64, bool) {
+	s = strings.TrimSpace(s)
+	i := strings.IndexFunc(s, func(r rune) bool { return (r < '0' || r > '9') && r != '.' })
+	if i <= 0 {
+		return 0, false
+	}
+	n, err := strconv.ParseFloat(s[:i], 64)
+	u, ok := sizeUnits[strings.TrimSpace(s[i:])]
+	if err != nil || !ok {
+		return 0, false
+	}
+	return int64(n*u + 0.5), true
+}
+
 // ImageSize is an image's size, as docker prints it.
 func ImageSize(ctx context.Context, ref string) string {
 	s, _ := run(ctx, "images", "--format", "{{.Size}}", ref)

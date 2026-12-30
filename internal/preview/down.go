@@ -337,7 +337,12 @@ func (e *Env) remove(ctx context.Context, p *state.Preview, volumes bool) error 
 				}
 			}
 		}
-		if len(keptVols) == 0 && len(keptImgs) == 0 {
+		if volumes {
+			// on_purge ran for what it keeps in shared services; whether it
+			// dropped them isn't known, and nothing else could.
+			q.Areas = nil
+		}
+		if len(keptVols) == 0 && len(keptImgs) == 0 && len(q.Areas) == 0 {
 			delete(st.Previews, p.ID)
 			return nil
 		}

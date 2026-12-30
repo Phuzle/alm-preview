@@ -54,6 +54,8 @@ type Plan struct {
 	Join     map[string]string // compose service → alias on the shared network
 	// Consumers are compose services that call shared services themselves.
 	Consumers []string
+	// Areas are what it keeps inside the shared services it uses.
+	Areas []state.Area
 }
 
 // MakePlan works out names, hostnames and env for dir (steps 1–2 of `pv up`).
@@ -110,12 +112,14 @@ func (e *Env) MakePlan(dir string, o UpOptions) (*Plan, error) {
 	if err != nil {
 		return nil, err
 	}
+	consumeEnv := map[string]map[string]string{}
 	for _, name := range sortedKeys(p.Shares) {
 		sh := p.Shares[name]
 		ce, err := sharedVars(vars, sh).ExpandAll(m.Services[name].ConsumeEnv)
 		if err != nil {
 			return nil, fmt.Errorf("services.%s.consume_env: %w", name, err)
 		}
+		consumeEnv[name] = ce
 		for k, v := range ce {
 			env[k] = v
 		}
@@ -128,6 +132,9 @@ func (e *Env) MakePlan(dir string, o UpOptions) (*Plan, error) {
 				}
 			}
 		}
+	}
+	if p.Areas, err = planAreas(m, vars, p.Shares, consumeEnv); err != nil {
+		return nil, err
 	}
 	// Shareable services join the shared network, and so do services a wire
 	// pointed at; wired upstreams get the other preview's address.
@@ -425,6 +432,7 @@ func (e *Env) Up(ctx context.Context, dir string, o UpOptions) (*UpResult, error
 		}
 		p.Volumes = union(p.Volumes, vols)
 		p.Images = union(p.Images, imgs)
+		p.Areas = unionAreas(p.Areas, plan.Areas, time.Now())
 		return nil
 	})
 	if err != nil {

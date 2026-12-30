@@ -298,3 +298,26 @@ export interface Status {
   groups?: GroupCheck[]
 }
 
+export interface Store {
+  id: string
+  name: string
+  kind: string
+  owner?: string
+  owner_down?: boolean
+  owner_gone?: string
+  provider?: string
+  service?: string
+  provider_gone?: boolean
+  guessed?: boolean
+  key?: string
+  size?: number
+  removal: string
+  purge?: string
+  since?: string
+}
+
+export interface StoreList {
+  stores: Store[] | null
+  sized_at?: string
+}
+

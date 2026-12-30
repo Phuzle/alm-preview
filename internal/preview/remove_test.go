@@ -249,3 +249,34 @@ func TestGCKeepsPlainFolders(t *testing.T) {
 		t.Fatal("a gone folder isn't stale")
 	}
 }
+
+// A preview removed without its data keeps its record while it keeps
+// data in shared services, even with no volume left; removed with data,
+// its on_purge ran and the record goes.
+func TestRemoveKeepsAreas(t *testing.T) {
+	e, fake := setupRemove(t)
+	ctx := context.Background()
+	os.Remove(filepath.Join(fake, "vol-pv-hello-a_data"))
+	os.Remove(filepath.Join(fake, "img-hello-a-web:pv"))
+	area := state.Area{Kind: "postgres", Name: "hello_a", Provider: "shop/main", Service: "pg"}
+	e.store().Update(func(st *state.State) error {
+		st.Previews["hello/a"].Areas = []state.Area{area}
+		return nil
+	})
+	plan, _ := e.PlanRemove(ctx, "hello/a", false)
+	if _, err := e.RunRemove(ctx, "hello/a", false, plan.Hash); err != nil {
+		t.Fatal(err)
+	}
+	st, _ := e.store().Load()
+	p := st.Previews["hello/a"]
+	if p == nil || p.Status != "down" || len(p.Areas) != 1 {
+		t.Fatalf("record: %+v", p)
+	}
+	plan, _ = e.PlanRemove(ctx, "hello/a", true)
+	if _, err := e.RunRemove(ctx, "hello/a", true, plan.Hash); err != nil {
+		t.Fatal(err)
+	}
+	if st, _ := e.store().Load(); st.Previews["hello/a"] != nil {
+		t.Fatalf("removed with data, the record stayed: %+v", st.Previews["hello/a"])
+	}
+}

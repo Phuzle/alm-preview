@@ -9,6 +9,7 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -38,6 +39,10 @@ func (f *fake) List(ctx context.Context, memory bool) ([]preview.Row, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	return append([]preview.Row{}, f.rows...), nil
+}
+func (f *fake) Stores(ctx context.Context) (*preview.StoreList, error) {
+	f.log("stores")
+	return &preview.StoreList{Stores: []preview.Store{{ID: "volume:pv-hello-a_data", Name: "pv-hello-a_data", Kind: "volume", Owner: "hello/a", Removal: "deleted"}}}, nil
 }
 func (f *fake) Hosts() ([]preview.HostInfo, error) {
 	return []preview.HostInfo{{Host: "a.hello.localhost", ID: "hello/a", Service: "web"}}, nil
@@ -244,6 +249,22 @@ func TestPairing(t *testing.T) {
 	toks, _ := pairing.Store{Home: s.Pairing.Home}.List()
 	if len(toks) != 1 || toks[0].Origin != ext {
 		t.Fatalf("tokens %+v", toks)
+	}
+}
+
+func TestStores(t *testing.T) {
+	s, f, ts := setup(t)
+	tok := pair(t, s, ts)
+	st, m := do(t, ts, req{path: "/api/data", origin: ext, token: tok})
+	l, _ := m["stores"].([]any)
+	if st != 200 || len(l) != 1 || l[0].(map[string]any)["removal"] != "deleted" {
+		t.Fatalf("GET /api/data: %d %v", st, m)
+	}
+	if !slices.Contains(f.calls, "stores") {
+		t.Errorf("calls %v", f.calls)
+	}
+	if st, _ := do(t, ts, req{path: "/api/data", origin: ext}); st != 401 {
+		t.Errorf("without a token: %d", st)
 	}
 }
 
