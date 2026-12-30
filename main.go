@@ -685,7 +685,11 @@ func printStatus(s *preview.Status) {
 		if ss.Public {
 			name += " *"
 		}
-		fmt.Fprintf(w, "%s\t%s\t%s\t%s\t%s\t%s\n", name, ss.State, dash(ss.Health), dash(ss.HostPort), ss.Link, ss.URL)
+		u := ss.URL
+		if u == "" {
+			u = "network only (" + ss.Network + ")"
+		}
+		fmt.Fprintf(w, "%s\t%s\t%s\t%s\t%s\t%s\n", name, ss.State, dash(ss.Health), dash(ss.HostPort), ss.Link, u)
 	}
 	w.Flush()
 	if len(s.Others) > 0 {
@@ -852,7 +856,11 @@ func printShares(rows []preview.ShareRow) {
 		return
 	}
 	for _, r := range rows {
-		fmt.Printf("%s %s  %s  (%s)\n  network alias %s\n", r.Provider, r.Service, r.URL, r.State, dash(r.Alias))
+		u := r.URL
+		if u == "" {
+			u = "network only"
+		}
+		fmt.Printf("%s %s  %s  (%s)\n  network alias %s\n", r.Provider, r.Service, u, r.State, dash(r.Alias))
 		if len(r.Consumers) == 0 {
 			fmt.Println("  no consumers")
 		}

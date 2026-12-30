@@ -305,7 +305,7 @@ func (e *Env) Up(ctx context.Context, dir string, o UpOptions) (*UpResult, error
 		p.Services = map[string]state.Service{}
 		for _, name := range m.ServiceNames() {
 			s := m.Services[name]
-			ns := state.Service{ComposeService: s.Container(name), ContainerPort: s.ContainerPort, Host: plan.Hosts[name], Public: s.Public, Shareable: s.Shareable}
+			ns := state.Service{ComposeService: s.Container(name), ContainerPort: s.ContainerPort, Host: plan.Hosts[name], Public: s.Public, Shareable: s.Shareable, HTTPCheck: s.HTTPCheck != ""}
 			if len(o.Only) > 0 {
 				ns.Container = oldSvcs[name].Container
 			}

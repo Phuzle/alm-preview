@@ -7,6 +7,7 @@ const svc = (o: Partial<SharedService> = {}): SharedService => ({
   service: "keycloak",
   url: "https://keycloak.main.sso.localhost",
   alias: "keycloak.sso-main",
+  port: 8080,
   state: "running, healthy",
   provider_state: "running",
   asleep: false,

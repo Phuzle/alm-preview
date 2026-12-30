@@ -1,6 +1,6 @@
 import { AlertTriangle } from "lucide-react"
 import { DataTable, RowHead, RowLink, Td, Th, Tr } from "@/components/app/data-table"
-import { PageHeader, StatePill } from "@/components/app/parts"
+import { Address, PageHeader, StatePill } from "@/components/app/parts"
 import { Link } from "@/components/app/router"
 import { SharedButtons, SharedConfirm } from "@/components/app/shared-actions"
 import { Skeleton } from "@/components/ui/skeleton"
@@ -75,13 +75,7 @@ export default function SharedPage() {
                       <StatePill state={sharedState(s)} />
                     </Td>
                     <Td mono>
-                      {s.url ? (
-                        <a href={s.url} target="_blank" rel="noreferrer noopener" className="link block truncate">
-                          {s.url.replace(/^https?:\/\//, "")}
-                        </a>
-                      ) : (
-                        <span className="font-sans text-muted-foreground">network only</span>
-                      )}
+                      <Address url={s.url} network={s.alias ? `${s.alias}:${s.port}` : undefined} block />
                     </Td>
                     <Td>
                       {users.length ? (

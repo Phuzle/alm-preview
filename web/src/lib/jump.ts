@@ -36,8 +36,9 @@ export function jumpItems(snap: Snapshot | undefined, shared: SharedService[] | 
   }
   const seen = new Set<string>()
   for (const h of snap?.hosts ?? []) {
-    // A host is listed once, under the preview that serves it.
-    if (h.shared || seen.has(h.host)) continue
+    // A host is listed once, under the preview that serves it; a database's
+    // isn't offered: nothing a browser can open answers there.
+    if (h.shared || h.no_http || seen.has(h.host)) continue
     seen.add(h.host)
     out.push({
       key: `a:${h.host}`,
