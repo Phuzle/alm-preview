@@ -16,6 +16,7 @@ test("routes", () => {
   expect(match("/shared/sso/main").page).toBe("notfound")
   expect(match("/routing")).toEqual({ page: "routing" })
   expect(match("/data")).toEqual({ page: "data" })
+  expect(match("/doctor")).toEqual({ page: "doctor" })
   expect(match("/data/postgres%3Ashop%2Fmain%3Apg%3Ashop_a")).toEqual({ page: "store", id: "postgres:shop/main:pg:shop_a" })
   expect(match("/p/a%20b/c")).toMatchObject({ project: "a b" })
   expect(match("/whatever").page).toBe("notfound")

@@ -39,6 +39,29 @@ export interface Attachment {
   hook_error?: string
 }
 
+export interface Check {
+  name: string
+  status: string
+  detail: string
+}
+
+export interface DoctorReport {
+  machine: Check[] | null
+  findings: Finding[] | null
+  checked: string
+}
+
+export interface Finding {
+  cause: string
+  title: string
+  status: string
+  why: string
+  fix: string
+  command?: string
+  action?: string
+  previews: Touch[] | null
+}
+
 export interface GroupCheck {
   group: string
   missing?: string[]
@@ -319,5 +342,13 @@ export interface Store {
 export interface StoreList {
   stores: Store[] | null
   sized_at?: string
+}
+
+export interface Touch {
+  id: string
+  detail: string
+  link?: string
+  command?: string
+  gone?: boolean
 }
 

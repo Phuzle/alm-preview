@@ -20,7 +20,7 @@ import (
 var roots = []any{
 	api.Snapshot{}, api.Stale{}, api.Settings{}, api.SessionInfo{}, api.LogEvent{},
 	api.ActivityList{}, api.ActionResult{}, api.PairingInfo{}, api.PairCode{},
-	preview.Status{}, preview.Row{}, preview.StoreList{},
+	preview.Status{}, preview.Row{}, preview.StoreList{}, preview.DoctorReport{},
 	preview.RemovePlan{}, preview.SharedService{}, api.LongStarted{}, // W1c
 	preview.Resolved{}, // the Routing page
 }

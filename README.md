@@ -483,6 +483,18 @@ so the service reads it in the background at most every five minutes and
 after an action; until the first read the page shows no sizes. Shared
 services' databases have no size.
 
+Doctor (`/doctor`) shows this Mac's checks (Docker, Compose, alm's proxy and
+certificate, as `alm pv doctor` makes them) and what needs a look across
+every preview, grouped by cause, each with its fix and the previews it
+touches: a hook that failed on its last run, a port already in use, an up
+that failed, a folder or branch that is gone, volumes nobody owns, and a
+manifest changed since it was approved. By preview is the other grouping
+(`/doctor?view=preview`). Fixes the API can do have a button (Start, Remove,
+Open Data); the others give the command to copy. The service works the
+report out in the background, at most once a minute and after an action;
+Check again waits for a new one. The top bar's Doctor has a dot while
+anything needs a look.
+
 Long actions (start, stop, restart, sleep, wake, use) run in the service, not
 in the request: closing the dashboard or the popup doesn't stop one. Each is
 an entry on the Activity page (`/activity`) with the latest line of its

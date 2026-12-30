@@ -23,6 +23,9 @@ import (
 //   - volumes: every volume with its size (`docker system df -v`, which
 //     can take half a minute) in the background, at most every
 //     VolumesEvery or after an action; a read never waits for it.
+//   - the Doctor page's report, computed in the background at most every
+//     DoctorEvery or after an action; only the first read (or one asking
+//     for a fresh one) waits.
 //
 // A read gets what the cache has when it is younger than TTL. When it is
 // older, the read still gets it at once and a refresh starts in the
@@ -35,6 +38,7 @@ type Cache struct {
 	MaxAge       time.Duration // older than this, a read waits for a load; 0 means 30 s
 	MemoryEvery  time.Duration // 0 means 30 s
 	VolumesEvery time.Duration // 0 means 5 min
+	DoctorEvery  time.Duration // 0 means 1 min
 	// LoadTimeout bounds one load. Loads don't follow the request that
 	// started them: others may be waiting. 0 means 30 s.
 	LoadTimeout time.Duration
@@ -60,6 +64,12 @@ type Cache struct {
 	volAt    time.Time // when volList was read; zero before
 	volBusy  bool
 	volStale bool // an action ran since volList was read
+
+	docRep   *DoctorReport
+	docErr   error
+	docAt    time.Time
+	docStale bool
+	docBusy  chan struct{} // closed when the running report ends
 }
 
 // NewCache makes a cache that reads the real Docker, alm and git.
@@ -201,7 +211,7 @@ func (c *Cache) Invalidate() {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	c.gen++
-	c.volStale = true
+	c.volStale, c.docStale = true, true
 	for k, e := range c.entries {
 		if e.busy != nil {
 			// Its load still ends and wakes its readers; the result is
@@ -316,6 +326,51 @@ func (c *Cache) volumes() ([]dock.VolumeInfo, time.Time) {
 		}()
 	}
 	return c.volList, c.volAt
+}
+
+// doctor returns the last report, and starts a new one in the background
+// when it is older than DoctorEvery or an action ran since. It waits only
+// when there is none yet, or for a fresh one.
+func (c *Cache) doctor(ctx context.Context, fresh bool, load func(context.Context) (*DoctorReport, error)) (*DoctorReport, error) {
+	every := c.DoctorEvery
+	if every <= 0 {
+		every = time.Minute
+	}
+	c.mu.Lock()
+	rep := c.docRep
+	busy := c.docBusy
+	if busy == nil && (rep == nil || fresh || c.docStale || time.Since(c.docAt) >= every) {
+		busy = make(chan struct{})
+		c.docBusy, c.docStale = busy, false
+		go func() {
+			lctx, cancel := context.WithTimeout(context.Background(), c.loadTimeout())
+			r, err := load(lctx)
+			cancel()
+			c.mu.Lock()
+			if err == nil {
+				c.docRep, c.docAt = r, time.Now()
+			}
+			c.docErr = err
+			c.docBusy = nil
+			close(busy)
+			c.mu.Unlock()
+		}()
+	}
+	c.mu.Unlock()
+	if rep != nil && !fresh || busy == nil {
+		return rep, nil
+	}
+	select {
+	case <-busy:
+	case <-ctx.Done():
+		return nil, ctx.Err()
+	}
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if c.docRep == nil {
+		return nil, c.docErr
+	}
+	return c.docRep, nil
 }
 
 func cutPrefix(s, p string) (string, bool) {

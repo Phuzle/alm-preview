@@ -166,6 +166,20 @@ hooks:
 	if out, err := h.run(repo, "", "up"); err == nil || !strings.Contains(out, "not trusted") {
 		t.Fatalf("a changed override ran unapproved: %v\n%s", err, out)
 	}
+	// Doctor says so, about the preview that runs it.
+	rep, err := (&preview.Env{Home: home}).DoctorReport(context.Background(), true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	found := false
+	for _, f := range rep.Findings {
+		for _, p := range f.Previews {
+			found = found || f.Cause == "untrusted" && p.ID == mainID
+		}
+	}
+	if !found || len(rep.Machine) == 0 {
+		t.Fatalf("doctor after the override changed: %+v", rep)
+	}
 
 	// Down keeps the data; down --volumes runs on_purge.
 	h.must(tmp, "down", mainID, "--yes")

@@ -60,6 +60,7 @@ type Backend interface {
 	Route(ctx context.Context, o preview.RouteOptions) (*preview.RouteResult, error)
 	Unroute(ctx context.Context, rules []string) ([]state.Rule, error)
 	Stores(ctx context.Context) (*preview.StoreList, error)
+	Doctor(ctx context.Context, fresh bool) (*preview.DoctorReport, error)
 }
 
 // Server is the API.
@@ -131,6 +132,7 @@ func (s *Server) Handler() http.Handler {
 	m.HandleFunc("GET /api/previews/{project}/{slug}/logs/stream", s.authed(s.logStream))
 	m.HandleFunc("POST /api/previews/{project}/{slug}/{action}", s.authed(s.action))
 	m.HandleFunc("GET /api/data", s.authed(s.stores))
+	m.HandleFunc("GET /api/doctor", s.authed(s.doctor))
 	m.HandleFunc("GET /api/routes", s.authed(s.routes))
 	m.HandleFunc("POST /api/routes", s.authed(s.addRoute))
 	m.HandleFunc("POST /api/routes/remove", s.authed(s.removeRoutes))
@@ -347,6 +349,16 @@ func (s *Server) stores(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	reply(w, l)
+}
+
+// doctor is the Doctor page's report; ?fresh=1 waits for a new one.
+func (s *Server) doctor(w http.ResponseWriter, r *http.Request) {
+	rep, err := s.Backend.Doctor(r.Context(), r.URL.Query().Get("fresh") == "1")
+	if err != nil {
+		fail(w, statusOf(err), err)
+		return
+	}
+	reply(w, rep)
 }
 
 func pathID(r *http.Request) string { return r.PathValue("project") + "/" + r.PathValue("slug") }
