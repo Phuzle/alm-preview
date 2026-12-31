@@ -4,7 +4,10 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"net/http"
+
+	"github.com/phuzle/alm-preview/internal/preview"
 )
 
 // Running a failed hook again (T-28): POST
@@ -14,7 +17,7 @@ import (
 
 // Rerunner runs a kept hook run again.
 type Rerunner interface {
-	CheckRerun(ctx context.Context, id, run string) (string, error)
+	CheckRerun(ctx context.Context, id, run string) (preview.Rerun, error)
 	RerunHook(ctx context.Context, id, run string) (string, error)
 }
 
@@ -27,7 +30,8 @@ func (s *Server) routesRerun(m *http.ServeMux) {
 
 // rerunHook refuses (409) a run that can't run again before it starts: an
 // on_detach or on_purge, a consumer that's gone, a manifest changed since
-// it was approved.
+// it was approved or since the preview came up, or a preview (or its
+// consumer) with an action running.
 func (s *Server) rerunHook(w http.ResponseWriter, r *http.Request) {
 	rr, ok := s.Backend.(Rerunner)
 	if !ok {
@@ -35,12 +39,20 @@ func (s *Server) rerunHook(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	id, run := pathID(r), r.PathValue("run")
-	title, err := rr.CheckRerun(r.Context(), id, run)
+	plan, err := rr.CheckRerun(r.Context(), id, run)
 	if err != nil {
 		fail(w, statusOf(err), err)
 		return
 	}
-	act := s.Long.Run(KindRerun, id, "Run "+title+" again", func(ctx context.Context) (string, error) {
+	// Not over an up, a wake or another rerun of the preview or (on_attach)
+	// its consumer.
+	for _, t := range plan.Touches {
+		if a, busy := s.Activity.Busy(t); busy {
+			fail(w, http.StatusConflict, fmt.Errorf("%s is busy: %s is running; try again when it ends", t, a.Kind))
+			return
+		}
+	}
+	act := s.Long.Run(KindRerun, id, "Run "+plan.Title+" again", func(ctx context.Context) (string, error) {
 		defer s.events.poke()
 		return rr.RerunHook(ctx, id, run)
 	})

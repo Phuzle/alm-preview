@@ -1151,7 +1151,7 @@ async function handle(req: IncomingMessage, res: ServerResponse): Promise<boolea
       return (json(res, 202, { activity: act.id, running: true }), true)
     }
     // Run a failed hook again (T-28): search-v2's on_attach works this
-    // time; legacy-cart's on_create fails again.
+    // time; on_create runs only on a preview that is up.
     const rr = /^hook-runs\/([^/]+)\/rerun$/.exec(rest)
     if (rr && method === "POST") {
       const run = (hookRuns(p) ?? []).find((r) => r.id === decodeURIComponent(rr[1]))
@@ -1159,6 +1159,8 @@ async function handle(req: IncomingMessage, res: ServerResponse): Promise<boolea
       const what = run.for ? `${run.hook} of ${run.service} for ${run.for}` : `${run.hook} of ${p.id}`
       if (run.hook !== "on_create" && run.hook !== "on_attach")
         return (json(res, 409, { error: `${what} can't run again: ${run.hook} runs when a share ends or data is deleted, not again from here` }), true)
+      if (run.hook === "on_create" && !p.state.startsWith("running"))
+        return (json(res, 409, { error: `${what} can't run again: ${p.id} is ${p.state}: it runs again on the next up` }), true)
       const id = startAction("hook-rerun", p.id, `Run ${what} again`, 2400, () => {
         rerunAt.set(run.id, new Date().toISOString())
         stale("previews", ["/api/previews", `/api/previews/${p.id}`, "/api/shared", "/api/doctor"])
@@ -1454,8 +1456,7 @@ function doctorReport(fresh: boolean) {
                 id: "shop/legacy-cart",
                 detail: "on_create: exit 1 (psql: connection refused)",
                 link: `/p/shop/legacy-cart/hooks?run=${runID("on_create", "shop/legacy-cart")}`,
-                owner: "shop/legacy-cart",
-                reruns: [runID("on_create", "shop/legacy-cart")],
+                // Broken, not up: on_create runs again on its next up.
               },
             ]
           : []),

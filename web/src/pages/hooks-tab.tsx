@@ -6,7 +6,7 @@ import { RerunHook } from "@/components/app/rerun-hook"
 import { Link } from "@/components/app/router"
 import { pagePath } from "@/lib/api"
 import type { HookRun, Status } from "@/lib/api-types"
-import { batchOf, batchResult, batches, durationText, rerunTitle, rerunWhy, resultOf, runsByHook, whenItRuns, type Batch } from "@/lib/hook-runs"
+import { batchOf, batchResult, batches, durationText, ownerWhy, rerunTitle, rerunWhy, resultOf, runsByHook, whenItRuns, type Batch } from "@/lib/hook-runs"
 import { since } from "@/lib/preview-page"
 import { useRouter } from "@/lib/router-context"
 import { cn } from "@/lib/utils"
@@ -64,7 +64,15 @@ export function HooksTab({ st }: { st: Status }) {
                 </thead>
                 <tbody>
                   {rows.map((b) => (
-                    <RunRow key={b.id} owner={st.id} b={b} open={openRow === b.id} picked={open} onToggle={() => toggle(b.id)} />
+                    <RunRow
+                      key={b.id}
+                      owner={st.id}
+                      ownerNot={ownerWhy(st.id, st.state)}
+                      b={b}
+                      open={openRow === b.id}
+                      picked={open}
+                      onToggle={() => toggle(b.id)}
+                    />
                   ))}
                 </tbody>
               </DataTable>
@@ -76,7 +84,21 @@ export function HooksTab({ st }: { st: Status }) {
   )
 }
 
-function RunRow({ owner, b, open, picked, onToggle }: { owner: string; b: Batch; open: boolean; picked: string | null; onToggle: () => void }) {
+function RunRow({
+  owner,
+  ownerNot,
+  b,
+  open,
+  picked,
+  onToggle,
+}: {
+  owner: string
+  ownerNot: string
+  b: Batch
+  open: boolean
+  picked: string | null
+  onToggle: () => void
+}) {
   const r = b.runs[0]
   const many = b.runs.length > 1
   const res = batchResult(b)
@@ -131,7 +153,15 @@ function RunRow({ owner, b, open, picked, onToggle }: { owner: string; b: Batch;
           {durationText(took)}
         </Td>
         <Td align="right">
-          {again.length > 0 && <RerunHook owner={owner} runs={again} what={b.runs.length > 1 ? `${r.hook} for ${r.for}` : rerunTitle(owner, r)} look="icon" />}
+          {again.length > 0 && (
+            <RerunHook
+              owner={owner}
+              runs={again}
+              what={b.runs.length > 1 ? `${r.hook} for ${r.for}` : rerunTitle(owner, r)}
+              look="icon"
+              disabledWhy={ownerNot || undefined}
+            />
+          )}
         </Td>
       </tr>
       {open && (

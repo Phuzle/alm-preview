@@ -84,6 +84,39 @@ hooks:
 			t.Errorf("%s: %v", run, err)
 		}
 	}
+	// The preview's state matters: refused, running nothing.
+	set := func(id, status string) {
+		e.store().Update(func(s *state.State) error { s.Previews[id].Status = status; return nil })
+	}
+	for _, c := range []struct{ id, status, run, want string }{
+		{"sso/main", "starting", "c1", "sso/main is starting"},
+		{"sso/main", "failed", "c1", "sso/main is failed"},
+		{"sso/main", Sleeping, "a1", "sso/main, which provides keycloak, is asleep"},
+		{"sso/main", "stopped", "a1", "sso/main, which provides keycloak, is stopped"},
+		{"shop/checkout", "starting", "a1", "shop/checkout is starting"},
+		{"shop/checkout", "down", "a1", "shop/checkout is down"},
+	} {
+		set(c.id, c.status)
+		if _, err := e.RerunHook(ctx, "sso/main", c.run); !errors.Is(err, ErrRefused) || !strings.Contains(err.Error(), c.want) {
+			t.Errorf("%s %s, %s: %v", c.id, c.status, c.run, err)
+		}
+		set(c.id, "up")
+	}
+	if b := mustRead(t, filepath.Join(dir, "hook.log")); b != "create\ncreate\nattach shop/checkout\n" {
+		t.Errorf("a refused rerun ran: %q", b)
+	}
+
+	// Approved, but not the manifest it came up with: those hooks wait for
+	// an up.
+	changed := strings.Replace(mustRead(t, mf), "echo create", "echo again", 1)
+	os.WriteFile(mf, []byte(changed), 0o644)
+	m2, _ := manifest.Load(mf, dir, "repo")
+	trust.Approve(home, m2.TrustHash(), "sso", mf)
+	if _, err := e.RerunHook(ctx, "sso/main", "c1"); !errors.Is(err, ErrRefused) || !strings.Contains(err.Error(), "changed since it came up") {
+		t.Errorf("manifest since up: %v", err)
+	}
+	os.WriteFile(mf, []byte(strings.Replace(changed, "echo again", "echo create", 1)), 0o644)
+
 	// Changed since approved: the hook doesn't run.
 	os.WriteFile(mf, []byte(strings.Replace(mustRead(t, mf), "echo create", "echo CREATE", 1)), 0o644)
 	if _, err := e.RerunHook(ctx, "sso/main", "c1"); !errors.Is(err, ErrUntrusted) {

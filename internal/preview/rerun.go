@@ -27,20 +27,25 @@ func RerunTitle(owner string, run state.HookRun) string {
 func rerunnable(st *state.State, owner *state.Preview, run state.HookRun) string {
 	switch run.Hook {
 	case "on_create":
-		switch owner.Status {
-		case "down":
-			return owner.ID + " has no containers: bring it up first"
-		case Sleeping:
-			return owner.ID + " is asleep: wake it first"
+		// Only on a preview that is up: one that is starting has an up
+		// running its hooks, and a stopped one's services aren't there.
+		if owner.Status != "up" {
+			return owner.ID + " is " + statusWord(owner.Status) + ": it runs again on the next up"
 		}
 		return ""
 	case "on_attach":
+		if owner.Status != "up" {
+			return owner.ID + ", which provides " + run.Service + ", is " + statusWord(owner.Status) + ": bring it up first"
+		}
 		c := st.Previews[run.For]
 		if c == nil {
 			return run.For + " is gone"
 		}
-		if c.Status == "down" {
+		switch c.Status {
+		case "down":
 			return run.For + " is down"
+		case "starting":
+			return run.For + " is starting: its up runs on_attach"
 		}
 		if _, sh := shareOf(c, owner.ID, run.Service); sh == nil {
 			return run.For + " doesn't use " + owner.ID + "'s " + run.Service + " any more"
@@ -49,6 +54,19 @@ func rerunnable(st *state.State, owner *state.Preview, run state.HookRun) string
 	default:
 		return run.Hook + " runs when a share ends or data is deleted, not again from here"
 	}
+}
+
+// statusWord names a preview's status in a sentence.
+func statusWord(s string) string {
+	switch s {
+	case Sleeping:
+		return "asleep"
+	case "down":
+		return "down (no containers)"
+	case "":
+		return "not up"
+	}
+	return s
 }
 
 // shareOf is consumer c's share of provider's service psvc.
@@ -89,20 +107,36 @@ func (e *Env) rerunCheck(key, runID string) (*state.Preview, *state.State, state
 	if err != nil {
 		return nil, nil, *run, nil, err
 	}
+	// The hooks it came up with, not newer ones: those wait for an up.
+	if p.ManifestHash != "" && m.TrustHash() != p.ManifestHash {
+		return nil, nil, *run, nil, fmt.Errorf("%w: %s's manifest changed since it came up: bring it up again", ErrRefused, p.ID)
+	}
 	if m.Hook(run.Hook) == "" {
 		return nil, nil, *run, nil, fmt.Errorf("%w: %s's manifest has no %s any more", ErrRefused, p.ID, run.Hook)
 	}
 	return p, st, *run, m, nil
 }
 
-// CheckRerun says what running hook run runID of preview key again does
-// ("on_create of shop/checkout"), or why it can't.
-func (e *Env) CheckRerun(ctx context.Context, key, runID string) (string, error) {
+// Rerun is what running a hook run again does: its title ("on_create of
+// shop/checkout") and the previews it acts on (the owner, and for on_attach
+// the consumer), which must not be busy meanwhile.
+type Rerun struct {
+	Title   string
+	Touches []string
+}
+
+// CheckRerun says what running hook run runID of preview key again does,
+// or why it can't.
+func (e *Env) CheckRerun(ctx context.Context, key, runID string) (Rerun, error) {
 	p, _, run, _, err := e.rerunCheck(key, runID)
 	if err != nil {
-		return "", err
+		return Rerun{}, err
 	}
-	return RerunTitle(p.ID, run), nil
+	r := Rerun{Title: RerunTitle(p.ID, run), Touches: []string{p.ID}}
+	if run.For != "" {
+		r.Touches = append(r.Touches, run.For)
+	}
+	return r, nil
 }
 
 // RerunHook runs hook run runID of preview key again: the same hook, for

@@ -1,6 +1,6 @@
 import { expect, test } from "bun:test"
 import type { HookRun } from "./api-types"
-import { batchOf, batchResult, batches, durationText, rerunTitle, rerunWhy, resultOf, runPath, runsByHook, whenItRuns } from "./hook-runs"
+import { batchOf, batchResult, batches, durationText, ownerWhy, rerunTitle, rerunWhy, resultOf, runPath, runsByHook, whenItRuns } from "./hook-runs"
 
 const run = (o: Partial<HookRun>): HookRun => ({ id: "x", hook: "on_attach", started: "2026-12-29T09:00:00.000Z", duration_ms: 100, exit: 0, ...o })
 
@@ -97,4 +97,12 @@ test("rerunWhy: on_create and on_attach that failed can run again", () => {
 test("rerunTitle names the hook as the service does", () => {
   expect(rerunTitle("shop/a", { hook: "on_create" })).toBe("on_create of shop/a")
   expect(rerunTitle("sso/main", { hook: "on_attach", for: "shop/a", service: "keycloak" })).toBe("on_attach of keycloak for shop/a")
+})
+
+test("ownerWhy: hooks run again only on a preview that is up", () => {
+  expect(ownerWhy("a/b", "running")).toBe("")
+  expect(ownerWhy("a/b", "unhealthy (1)")).toBe("")
+  expect(ownerWhy("a/b", "failed")).toBe("a/b isn't up (failed): its hooks run again on its next up")
+  expect(ownerWhy("a/b", "sleeping")).toContain("isn't up")
+  expect(ownerWhy("a/b", "starting")).toContain("isn't up")
 })

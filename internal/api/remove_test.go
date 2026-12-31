@@ -318,11 +318,11 @@ type rerunFake struct {
 	ran string
 }
 
-func (f *rerunFake) CheckRerun(ctx context.Context, id, run string) (string, error) {
+func (f *rerunFake) CheckRerun(ctx context.Context, id, run string) (preview.Rerun, error) {
 	if run != "r1" {
-		return "", fmt.Errorf("%w: on_detach of keycloak for shop/a can't run again", preview.ErrRefused)
+		return preview.Rerun{}, fmt.Errorf("%w: on_detach of keycloak for shop/a can't run again", preview.ErrRefused)
 	}
-	return "on_attach of keycloak for shop/a", nil
+	return preview.Rerun{Title: "on_attach of keycloak for shop/a", Touches: []string{id, "shop/a"}}, nil
 }
 func (f *rerunFake) RerunHook(ctx context.Context, id, run string) (string, error) {
 	f.ran = id + " " + run
@@ -351,6 +351,14 @@ func TestRerunHookEndpoint(t *testing.T) {
 		if resp, body := send(t, ts, c.r); resp.StatusCode != c.want {
 			t.Errorf("%s: %d, want %d (%s)", name, resp.StatusCode, c.want, body)
 		}
+	}
+	// Busy: the provider, or the consumer the on_attach is for.
+	for _, target := range []string{"sso/main", "shop/a"} {
+		busy := s.Activity.Start("up", target, "cli")
+		if resp, body := send(t, ts, hreq{method: "POST", path: fmt.Sprintf(path, "r1"), body: `{}`, h: change}); resp.StatusCode != 409 || !strings.Contains(body, target+" is busy") {
+			t.Errorf("%s busy: %d %s", target, resp.StatusCode, body)
+		}
+		busy.Finish("done", nil)
 	}
 	if f.ran != "" {
 		t.Fatalf("ran %q", f.ran)

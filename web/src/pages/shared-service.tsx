@@ -8,7 +8,7 @@ import { SharedButtons, SharedConfirm } from "@/components/app/shared-actions"
 import { Skeleton } from "@/components/ui/skeleton"
 import { pagePath } from "@/lib/api"
 import type { SharedService, SharedUser } from "@/lib/api-types"
-import { runPath } from "@/lib/hook-runs"
+import { ownerWhy, runPath } from "@/lib/hook-runs"
 import { useApi } from "@/lib/query"
 import { useSharedActions } from "@/lib/use-shared-actions"
 import { andList, sharedServicePath, sharedState, whatElse } from "@/lib/shared"
@@ -160,7 +160,12 @@ export default function SharedServicePage({ provider, service }: { provider: str
                         runs={u.hook_run ? [u.hook_run] : []}
                         what={`on_attach for ${u.id}`}
                         look="icon"
-                        disabledWhy={u.hook_run ? undefined : "Its failed run isn't kept any more: Restart runs it again"}
+                        disabledWhy={
+                          !u.hook_run
+                            ? "Its failed run isn't kept any more: Restart runs it again"
+                            : ownerWhy(provider, s.provider_state) ||
+                              (u.state.startsWith("starting") ? `${u.id} is starting: its up runs on_attach` : undefined)
+                        }
                       />
                     )}
                   </Td>

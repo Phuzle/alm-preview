@@ -117,3 +117,11 @@ export function rerunWhy(r: Pick<HookRun, "hook" | "exit" | "error">): string {
 export function rerunTitle(owner: string, r: Pick<HookRun, "hook" | "for" | "service">): string {
   return r.for ? `${r.hook} of ${r.service} for ${r.for}` : `${r.hook} of ${owner}`
 }
+
+/** Why no hook of a preview can run again now, from its state word, or "":
+ * on_create and on_attach run again only on a preview that is up (the
+ * service checks again). */
+export function ownerWhy(id: string, state: string): string {
+  if (["running", "healthy", "unhealthy", "partial"].some((w) => state.startsWith(w))) return ""
+  return `${id} isn't up${state ? ` (${state})` : ""}: its hooks run again on its next up`
+}
