@@ -182,3 +182,90 @@ func TestHostsFixed(t *testing.T) {
 		}
 	}
 }
+
+// fakeAlmMatch is alm 0.16.0: `alm proxy match` answers with $FAKE/match.json
+// and exits $FAKE/match.exit (0 when absent); `alm proxy ls` must not be
+// needed. It records the match arguments in $FAKE/match.args.
+const fakeAlmMatch = `#!/bin/sh
+case "$1 $2" in
+"version "*) echo "alm 0.16.0";;
+"proxy match") shift 2; printf '%s\n' "$@" > "$FAKE/match.args"; cat "$FAKE/match.json"; [ -f "$FAKE/match.exit" ] && exit "$(cat "$FAKE/match.exit")";;
+"proxy ls") echo "ls must not be used with alm 0.16.0" >&2; exit 2;;
+esac
+exit 0
+`
+
+func setupMatch(t *testing.T, answer string, exit string) (*Env, string) {
+	t.Helper()
+	e := setupResolve(t)
+	fake := os.Getenv("FAKE")
+	os.WriteFile(filepath.Join(fake, "bin", "alm"), []byte(fakeAlmMatch), 0o755)
+	os.WriteFile(filepath.Join(fake, "match.json"), []byte(answer), 0o644)
+	if exit != "" {
+		os.WriteFile(filepath.Join(fake, "match.exit"), []byte(exit), 0o644)
+	}
+	return e, fake
+}
+
+func TestResolveAsksAlmProxyMatch(t *testing.T) {
+	// alm says the header rule wins and why the others don't.
+	e, fake := setupMatch(t, `{"url": "http://hello.localhost/", "host": "hello.localhost",
+	 "link": {"host": "hello.localhost", "source": "docker", "target": "pv-hello-a-web-1:80", "group": "pv-hello-current", "url": "https://hello.localhost"},
+	 "rule": {"header": {"name": "X-Preview", "value": "b"}, "source": "docker", "target": "pv-hello-b-web-1:80", "group": "pv-hello-current"},
+	 "skipped": [
+	  {"path": "/api", "source": "docker", "target": "pv-hello-b-api-1:8080", "reason": "path", "why": "the path isn't under /api"},
+	  {"path": "/docs", "source": "port", "target": "4000", "reason": "path", "why": "the path isn't under /docs"}],
+	 "upstream": {"source": "docker", "target": "pv-hello-b-web-1:80", "container": "pv-hello-b-web-1"},
+	 "redirect": "https://hello.localhost/"}`, "")
+	r, err := e.Resolve(context.Background(), ResolveQuery{URL: "http://hello.localhost/",
+		Headers: []alm.Match{{Name: "X-Preview", Value: "b"}}, Cookies: []alm.Match{{Name: "p", Value: "1"}}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if r.Rule == nil || r.Rule.ID != "r1" || r.Preview != "hello/b" || r.Service != "web" || r.Redirect != "https://hello.localhost/" {
+		t.Fatalf("%+v rule %+v", r, r.Rule)
+	}
+	if len(r.Skipped) != 2 || r.Skipped[0].ID != "r2" || r.Skipped[0].Note != "only under /api" || r.Skipped[1].ID != "" {
+		t.Errorf("skipped %+v", r.Skipped)
+	}
+	args, _ := os.ReadFile(filepath.Join(fake, "match.args"))
+	if want := "http://hello.localhost/\n-H\nX-Preview: b\n--cookie\np=1\n--json\n"; string(args) != want {
+		t.Errorf("args %q, want %q", args, want)
+	}
+}
+
+func TestResolveAlmMatchOutranked(t *testing.T) {
+	e, _ := setupMatch(t, `{"url": "https://hello.localhost/api", "host": "hello.localhost",
+	 "link": {"host": "hello.localhost", "source": "docker", "target": "pv-hello-a-web-1:80"},
+	 "rule": {"path": "/api", "source": "docker", "target": "pv-hello-b-api-1:8080"},
+	 "skipped": [{"header": {"name": "X-Preview", "value": "b"}, "source": "docker", "target": "pv-hello-b-web-1:80", "reason": "outranked", "why": "a more specific rule won"}],
+	 "upstream": {"source": "docker", "target": "pv-hello-b-api-1:8080"}}`, "")
+	r, err := e.Resolve(context.Background(), ResolveQuery{URL: "hello.localhost/api"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if r.Rule == nil || r.Rule.ID != "r2" || r.Service != "api" || !strings.Contains(r.Skipped[0].Note, "another rule comes first") {
+		t.Fatalf("%+v rule %+v skipped %+v", r, r.Rule, r.Skipped)
+	}
+}
+
+func TestResolveAlmMatchNoLink(t *testing.T) {
+	// Exit 1 with the answer on stdout is an answer, not an error.
+	e, _ := setupMatch(t, `{"url": "https://api.b.hello.localhost/", "host": "api.b.hello.localhost", "link": null, "rule": null,
+	 "skipped": [], "upstream": null, "reason": "no-link", "error": "no link for api.b.hello.localhost"}`, "1")
+	r, err := e.Resolve(context.Background(), ResolveQuery{URL: "api.b.hello.localhost"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if r.Link || !strings.Contains(r.Why, "hello/b's address") {
+		t.Fatalf("%+v", r)
+	}
+}
+
+func TestResolveAlmMatchFails(t *testing.T) {
+	// Exit 1 without an answer is an error.
+	e, _ := setupMatch(t, `not json`, "1")
+	if _, err := e.Resolve(context.Background(), ResolveQuery{URL: "hello.localhost"}); err == nil {
+		t.Fatal("want an error")
+	}
+}

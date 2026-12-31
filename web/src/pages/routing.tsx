@@ -99,6 +99,11 @@ function Steps({ r }: { r: Resolved }) {
           </>
         )}
       </div>
+      {r.redirect && (
+        <p className="m-0 text-sm text-muted-foreground">
+          http:// is sent to <span className="font-mono">{r.redirect}</span> first; the steps above are for that address.
+        </p>
+      )}
       {r.why && (
         <p className="m-0 flex items-start gap-2 text-sm text-amber-700 dark:text-amber-300">
           <AlertTriangle className="mt-0.5 size-4 shrink-0" aria-hidden="true" /> {r.why}

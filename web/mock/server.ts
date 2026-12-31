@@ -637,7 +637,14 @@ function snapshot() {
 
 // The Routing page's lookup, in the order alm's proxy picks a rule: the
 // longest path, then a header, then a cookie (preview's resolve.go).
+// http:// is redirected to https first, as alm's proxy does (alm proxy match).
 function resolve(raw: string, headerArgs: string[]) {
+  const r = resolveAddr(raw, headerArgs)
+  if (!("error" in r) && r.link && raw.trim().startsWith("http://")) return { ...r, redirect: raw.trim().replace(/^http:/, "https:") }
+  return r
+}
+
+function resolveAddr(raw: string, headerArgs: string[]) {
   let u: URL
   try {
     if (!raw.trim()) throw new Error()
