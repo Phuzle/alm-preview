@@ -5,12 +5,16 @@
 import type { SharedService } from "./api-types"
 
 /** The shared services preview id could use for its service: other
- * previews' shareable services that are up on the shared network, the
- * same name first, without the one it uses now. */
+ * previews' shareable services that are up (not asleep) on the shared
+ * network, without the one it uses now. Those of the same name, when there
+ * are any; otherwise all of them. */
 export function shareChoices(shared: SharedService[] | null | undefined, id: string, service: string, current?: string): SharedService[] {
-  return (shared ?? [])
-    .filter((s) => s.provider !== id && s.alias !== "" && !s.provider_state.startsWith("down") && `${s.provider}.${s.service}` !== current)
-    .sort((a, b) => Number(b.service === service) - Number(a.service === service) || a.provider.localeCompare(b.provider) || a.service.localeCompare(b.service))
+  const all = (shared ?? [])
+    .filter((s) => s.provider !== id && s.alias !== "" && !s.asleep && !s.provider_state.startsWith("down") && `${s.provider}.${s.service}` !== current)
+    .sort((a, b) => a.provider.localeCompare(b.provider) || a.service.localeCompare(b.service))
+  // The same service when one is offered; any other only when none is.
+  const same = all.filter((s) => s.service === service)
+  return same.length > 0 ? same : all
 }
 
 /** The command the dashboard runs, for the confirm. */

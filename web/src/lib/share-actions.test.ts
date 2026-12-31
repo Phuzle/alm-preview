@@ -18,21 +18,21 @@ const svc = (provider: string, service: string, o: Partial<SharedService> = {}):
   ...o,
 })
 
-test("shareChoices: others' services that are up, the same name first", () => {
+test("shareChoices: others' services that are up and awake, the same name when there is one", () => {
   const all = [
     svc("sso/main", "vault"),
     svc("sso/main", "keycloak"),
     svc("sso/old", "keycloak", { provider_state: "down (data kept)", alias: "" }),
+    svc("sso/nap", "keycloak", { asleep: true }),
     svc("shop/checkout", "keycloak"),
     svc("auth/main", "keycloak"),
   ]
-  expect(shareChoices(all, "shop/checkout", "keycloak").map((s) => `${s.provider}.${s.service}`)).toEqual([
+  expect(shareChoices(all, "shop/checkout", "keycloak").map((s) => `${s.provider}.${s.service}`)).toEqual(["auth/main.keycloak", "sso/main.keycloak"])
+  expect(shareChoices(all, "shop/checkout", "keycloak", "sso/main.keycloak").map((s) => `${s.provider}.${s.service}`)).toEqual(["auth/main.keycloak"])
+  // No same name offered: every other one.
+  expect(shareChoices(all, "shop/checkout", "ldap").map((s) => `${s.provider}.${s.service}`)).toEqual([
     "auth/main.keycloak",
     "sso/main.keycloak",
-    "sso/main.vault",
-  ])
-  expect(shareChoices(all, "shop/checkout", "keycloak", "sso/main.keycloak").map((s) => `${s.provider}.${s.service}`)).toEqual([
-    "auth/main.keycloak",
     "sso/main.vault",
   ])
   expect(shareChoices(null, "x/y", "a")).toEqual([])

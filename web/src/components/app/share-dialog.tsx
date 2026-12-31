@@ -89,11 +89,17 @@ export function ShareDialog({
   const [picked, setPicked] = useState(0)
   const choice = choices[Math.min(picked, choices.length - 1)]
   const c = choice ? shareText(id, service, choice, current?.provider) : null
+  const [pending, setPending] = useState(false)
   const go = async () => {
-    if (!choice) return
-    const a = await start(id, service, "share", { provider: choice.provider, service: choice.service })
-    onOpenChange(false)
-    if (a) onStarted(a)
+    if (!choice || pending) return
+    setPending(true)
+    try {
+      const a = await start(id, service, "share", { provider: choice.provider, service: choice.service })
+      onOpenChange(false)
+      if (a) onStarted(a)
+    } finally {
+      setPending(false)
+    }
   }
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
@@ -104,7 +110,7 @@ export function ShareDialog({
           <Skeleton className="h-20 rounded-lg" />
         ) : choices.length === 0 ? (
           <p className="m-0 text-sm text-muted-foreground">
-            No other preview offers a shareable service that's up. A service is shareable with <code className="font-mono">shareable: true</code> in its
+            No other preview offers a shareable service that's up and awake. A service is shareable with <code className="font-mono">shareable: true</code> in its
             preview's manifest.
           </p>
         ) : (
@@ -124,7 +130,7 @@ export function ShareDialog({
                 <span className="min-w-0 flex-1 truncate">
                   <span className="font-medium">{s.service}</span> <span className="text-muted-foreground">on {s.provider}</span>
                 </span>
-                <span className="shrink-0 text-xs text-muted-foreground">{s.asleep ? "asleep" : s.state}</span>
+                <span className="shrink-0 text-xs text-muted-foreground">{s.state}</span>
               </button>
             ))}
           </div>
@@ -134,7 +140,7 @@ export function ShareDialog({
           <DialogClose asChild>
             <Button variant="outline">Cancel</Button>
           </DialogClose>
-          <Button disabled={!c} onClick={() => void go()}>
+          <Button disabled={!c || pending} onClick={() => void go()}>
             {c ? c.button : "Use it"}
           </Button>
         </div>

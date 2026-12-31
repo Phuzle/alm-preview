@@ -18,7 +18,8 @@ func TestShareCheck(t *testing.T) {
 		Joined: map[string]string{"keycloak": "keycloak.sso-main"}}
 	st.Previews["sso/old"] = &state.Preview{ID: "sso/old", Status: "down",
 		Services: map[string]state.Service{"keycloak": {ComposeService: "keycloak", Shareable: true}}}
-	p := &state.Preview{ID: "shop/checkout", Status: "up", Shares: map[string]*state.Share{"vault": {Provider: "sso/main", ProviderService: "vault"}}}
+	p := &state.Preview{ID: "shop/checkout", Status: "up", Shares: map[string]*state.Share{"vault": {Provider: "sso/main", ProviderService: "vault"}},
+		Services: map[string]state.Service{"keycloak": {}, "auth": {}, "mailer": {}, "vault": {}}}
 	st.Previews[p.ID] = p
 	cases := []struct {
 		service, provider, psvc string
@@ -27,6 +28,7 @@ func TestShareCheck(t *testing.T) {
 		{"keycloak", "sso/main", "keycloak", ""},
 		{"auth", "sso/main", "keycloak", ""}, // another name on the consumer
 		{"keycloak", "shop/checkout", "keycloak", "its own service"},
+		{"worker", "sso/main", "keycloak", "isn't one of shop/checkout's manifest services"},
 		{"keycloak", "sso/nope", "keycloak", "no preview sso/nope"},
 		{"keycloak", "sso/main", "ldap", "has no service ldap"},
 		{"mailer", "sso/main", "mailer", "isn't shareable"},

@@ -53,6 +53,9 @@ func shareCheck(st *state.State, p *state.Preview, service, provider, providerSe
 	if provider == p.ID {
 		return fmt.Errorf("%w: a preview can't use its own service", ErrRefused)
 	}
+	if _, ok := p.Services[service]; !ok {
+		return fmt.Errorf("%w: %s isn't one of %s's manifest services; only those can be shared", ErrRefused, service, p.ID)
+	}
 	if sh := p.Shares[service]; sh != nil && sh.Provider == provider && sh.ProviderService == providerService {
 		return fmt.Errorf("%w: %s already uses %s's %s", ErrRefused, p.ID, provider, providerService)
 	}

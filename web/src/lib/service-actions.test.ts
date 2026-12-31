@@ -43,3 +43,9 @@ test("removeText names the container and what stays", () => {
   expect(t.body).toContain("pv-shop-checkout-old-db-1 is removed from shop/checkout")
   expect(t.body).toContain("volumes and images stay")
 })
+
+test("serviceMenu: a compose service outside the manifest can't be shared", () => {
+  const s = { state: "running", shares: {}, network_only: [{ name: "init-db" }] } as never
+  expect(words(serviceMenu(s, { name: "init-db", state: "exited" }))).not.toContain("share")
+  expect(words(serviceMenu(s, { name: "api", state: "running" }))).toContain("share")
+})

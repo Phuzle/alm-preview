@@ -35,7 +35,7 @@ import { ShareDialog, ShareRunning, UnshareDialog } from "./share-dialog"
 
 const icon: Record<ServiceAction, ReactNode> = { start: <Play />, stop: <Square />, restart: <RotateCcw />, remove: <Trash2 /> }
 
-export function ServiceMenu({ st, s, logs }: { st: Pick<Status, "id" | "state" | "shares">; s: ServiceStatus; logs: string }) {
+export function ServiceMenu({ st, s, logs }: { st: Pick<Status, "id" | "state" | "shares" | "network_only">; s: ServiceStatus; logs: string }) {
   const [busy, setBusy] = useState(false)
   const [asking, setAsking] = useState(false)
   const [sharing, setSharing] = useState(false)
