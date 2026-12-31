@@ -52,6 +52,8 @@ const previews: Pv[] = [
       { name: "web", state: "running", public: true },
       { name: "api", state: "running", health: "healthy" },
       { name: "db", state: "running", health: "healthy", internal: true },
+      // Stopped since checkout takes its sessions from shop/main (T-19).
+      { name: "sessions-db", state: "exited", internal: true },
     ],
   },
   {
@@ -352,6 +354,11 @@ const progressLines: Record<string, string[]> = {
   stop: ["Container pv-{p}-web-1  Stopping", "Container pv-{p}-db-1  Stopped"],
   sleep: ["Container pv-{p}-web-1  Stopping", "pointing its addresses at the service…"],
   restart: ["stopping…", "Container pv-{p}-web-1  Stopped", "starting…", "Container pv-{p}-web-1  Started"],
+}
+
+function titled(a: Act, title: string): Act {
+  a.title = title
+  return a
 }
 
 function startAct(kind: string, target: string, who: string, steps: number, end: () => { message?: string; error?: string }) {
@@ -1000,6 +1007,38 @@ async function handle(req: IncomingMessage, res: ServerResponse): Promise<boolea
         return { message: `removed ${p.id}` }
       })
       return (json(res, 202, { action: id }), true)
+    }
+    // One service at a time (T-19).
+    const sv = rest ? /^services\/([^/]+)\/([^/]+)$/.exec(rest) : null
+    if (method === "POST" && sv) {
+      const svc = p.services.find((x) => x.name === decodeURIComponent(sv[1]))
+      const action = sv[2]
+      const done: Record<string, string> = { start: "started", stop: "stopped", restart: "restarted", remove: "removed" }
+      if (!(action in done)) return (json(res, 404, { error: `unknown service action "${action}"` }), true)
+      if (!svc) return (json(res, 409, { error: `${p.id} has no container for ${sv[1]}` }), true)
+      const up = svc.state === "running"
+      if ((action === "start" && up) || (action === "remove" && up) || (action === "stop" && !up))
+        return (
+          json(res, 409, {
+            error: `${p.id}'s ${svc.name} ${up ? (action === "start" ? "is already running" : "is running: stop it first") : "isn't running"}`,
+          }),
+          true
+        )
+      await new Promise((r) => setTimeout(r, 600))
+      if (action === "remove") p.services.splice(p.services.indexOf(svc), 1)
+      else svc.state = action === "stop" ? "exited" : "running"
+      stale("previews", ["/api/previews", `/api/previews/${p.id}`])
+      const msg = `${p.id}'s ${svc.name} ${done[action]}${action === "remove" ? ` (container pv-${project(p)}-${slug(p)}-${svc.name}-1; its volumes stay)` : ""}`
+      return (
+        json(res, 200, {
+          message: msg,
+          activity: titled(
+            startAct(`service-${action}`, p.id, "app", 1, () => ({ message: msg })),
+            svc.name,
+          ).id,
+        }),
+        true
+      )
     }
     if (method === "POST" && rest) {
       const action = rest

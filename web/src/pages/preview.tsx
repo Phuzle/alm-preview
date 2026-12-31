@@ -1,8 +1,9 @@
-import { ExternalLink, Moon, Play, RotateCcw, ScrollText, Square, Sun, Trash2 } from "lucide-react"
+import { ExternalLink, Moon, Play, RotateCcw, Square, Sun, Trash2 } from "lucide-react"
 import { useMemo, useState } from "react"
 import { toast } from "sonner"
 import { DataTable, RowHead, RowLink, Td, Th, Tr } from "@/components/app/data-table"
 import { Address, Facts, IconButton, PageHeader, Panel, RefPill, Section, StatePill, Tag, type Fact } from "@/components/app/parts"
+import { ServiceMenu } from "@/components/app/service-menu"
 import { Link } from "@/components/app/router"
 import {
   AlertDialog,
@@ -119,16 +120,7 @@ function ServicesTab({ st, unknown }: { st: Status; unknown: boolean }) {
                 <Td>
                   <StatePill state={unknown ? "" : healthOf(s)} />
                 </Td>
-                <Td align="right">
-                  <Link
-                    to={logs}
-                    aria-label={`Logs of ${s.name}`}
-                    title="Logs"
-                    className="inline-flex size-[34px] items-center justify-center rounded-[9px] text-muted-foreground hover:bg-foreground/7 hover:text-foreground [&_svg]:size-4"
-                  >
-                    <ScrollText />
-                  </Link>
-                </Td>
+                <Td align="right">{unknown ? null : <ServiceMenu st={st} s={s} logs={logs} />}</Td>
               </Tr>
             )
           })}

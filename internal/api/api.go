@@ -131,6 +131,7 @@ func (s *Server) Handler() http.Handler {
 	m.HandleFunc("GET /api/previews/{project}/{slug}/logs", s.authed(s.logs))
 	m.HandleFunc("GET /api/previews/{project}/{slug}/logs/stream", s.authed(s.logStream))
 	m.HandleFunc("POST /api/previews/{project}/{slug}/{action}", s.authed(s.action))
+	m.HandleFunc("POST /api/previews/{project}/{slug}/services/{service}/{action}", s.authed(s.serviceAction))
 	m.HandleFunc("GET /api/data", s.authed(s.stores))
 	m.HandleFunc("GET /api/doctor", s.authed(s.doctor))
 	m.HandleFunc("GET /api/routes", s.authed(s.routes))
@@ -543,7 +544,7 @@ func statusOf(err error) int {
 	switch {
 	case errors.Is(err, state.ErrUnknown):
 		return http.StatusNotFound
-	case errors.Is(err, preview.ErrUntrusted):
+	case errors.Is(err, preview.ErrUntrusted), errors.Is(err, preview.ErrRefused):
 		return http.StatusConflict
 	case errors.Is(err, preview.ErrNoWaker):
 		return http.StatusServiceUnavailable

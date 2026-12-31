@@ -12,6 +12,7 @@ import (
 	"crypto/tls"
 	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"net"
@@ -23,6 +24,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/phuzle/alm-preview/internal/dock"
 	"github.com/phuzle/alm-preview/internal/manifest"
 	"github.com/phuzle/alm-preview/internal/preview"
 	"github.com/phuzle/alm-preview/internal/trust"
@@ -251,6 +253,40 @@ func TestIntegration(t *testing.T) {
 	}
 	h.must(feat, "start", featID)
 	eventually(t, "https://feat."+project+".localhost", "hello from "+featID)
+
+	// One service at a time (T-19): stop api, refuse to start it twice or
+	// remove it running, remove it stopped (its container only), and up
+	// brings it back.
+	env := &preview.Env{Home: home}
+	ctx := context.Background()
+	apiState := func() string {
+		cs, _ := dock.Containers(ctx, "pv-"+project+"-feat")
+		for _, c := range cs {
+			if c.Service == "api" {
+				return c.State
+			}
+		}
+		return "gone"
+	}
+	if _, err := env.ServiceAction(ctx, featID, "api", "start"); !errors.Is(err, preview.ErrRefused) {
+		t.Fatalf("start a running api: %v", err)
+	}
+	if _, err := env.ServiceAction(ctx, featID, "api", "remove"); !errors.Is(err, preview.ErrRefused) {
+		t.Fatalf("remove a running api: %v", err)
+	}
+	if msg, err := env.ServiceAction(ctx, featID, "api", "stop"); err != nil || apiState() != "exited" {
+		t.Fatalf("stop api: %v %q, now %s", err, msg, apiState())
+	}
+	if msg, err := env.ServiceAction(ctx, featID, "api", "start"); err != nil || apiState() != "running" {
+		t.Fatalf("start api: %v %q, now %s", err, msg, apiState())
+	}
+	eventually(t, "https://api.feat."+project+".localhost", `"preview":"`+featID+`"`)
+	env.ServiceAction(ctx, featID, "api", "stop")
+	if msg, err := env.ServiceAction(ctx, featID, "api", "remove"); err != nil || apiState() != "gone" || !strings.Contains(msg, "volumes stay") {
+		t.Fatalf("remove api: %v %q, now %s", err, msg, apiState())
+	}
+	h.must(feat, "up")
+	eventually(t, "https://api.feat."+project+".localhost", `"preview":"`+featID+`"`)
 
 	// down without --volumes keeps the data and the record of it.
 	h.must(tmp, "down", featID)
