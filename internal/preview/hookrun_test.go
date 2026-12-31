@@ -65,9 +65,11 @@ hooks:
 	if r.Hook != "on_create" || r.Exit != 3 || r.For != "" || r.Error != "exit status 3" || r.Millis < 0 {
 		t.Errorf("run = %+v", r)
 	}
-	// stdout and stderr come through two pipes, so their order may mix.
+	// stdout and stderr come through two pipes, so their order may mix: the
+	// stderr line can arrive early and fall out of the tail (the error above
+	// carries it either way).
 	lines := strings.Split(r.Output, "\n")
-	if len(lines) != hookTailLines || !strings.Contains(r.Output, "seed failed") || !strings.Contains(r.Output, "out 50") || strings.Contains(r.Output, "out 1\n") {
+	if len(lines) != hookTailLines || !strings.Contains(r.Output, "out 50") || strings.Contains(r.Output, "out 1\n") {
 		t.Errorf("output kept %d lines:\n%s", len(lines), r.Output)
 	}
 }

@@ -167,6 +167,7 @@ export interface Resolved {
   host_port?: string
   source?: string
   target?: string
+  redirect?: string
   why?: string
 }
 

@@ -48,6 +48,9 @@ type Resolved struct {
 	// Source and Target are alm's: docker and container:port, serve, port.
 	Source string `json:"source,omitempty"`
 	Target string `json:"target,omitempty"`
+	// Redirect: an http:// address alm's proxy first sends to https, this
+	// address; the rest describes the request after it.
+	Redirect string `json:"redirect,omitempty"`
 	// Why: when it can't name a preview, the reason in words.
 	Why string `json:"why,omitempty"`
 }
@@ -64,8 +67,8 @@ type ResolvedRule struct {
 
 // pickRule is alm's proxyRoute.pick (alm proxy_rules.go, v0.15.1): among
 // the rules that match, the longest path wins, then one with a header, then
-// one with a cookie, then the lowest condition text. alm can't be asked
-// which rule a URL takes, so this follows its code exactly; keep it in step.
+// one with a cookie, then the lowest condition text. It is only used with alm
+// older than 0.16.0; newer alm is asked (`alm proxy match`, see Resolve).
 func pickRule(rules []alm.Rule, req *http.Request) int {
 	best := -1
 	for i, r := range rules {
@@ -121,6 +124,25 @@ func condText(r alm.Rule) string {
 		parts = append(parts, "cookie "+r.Cookie.Name+"="+r.Cookie.Value)
 	}
 	return strings.Join(parts, " ")
+}
+
+// skipNote is whyNot's words for a rule alm skipped, from its reason.
+func skipNote(sk alm.SkippedRule) string {
+	switch sk.Reason {
+	case "path":
+		return "only under " + sk.Path
+	case "header":
+		if sk.Header != nil {
+			return "needs the header " + sk.Header.Name + ": " + sk.Header.Value
+		}
+	case "cookie":
+		if sk.Cookie != nil {
+			return "needs the cookie " + sk.Cookie.Name + "=" + sk.Cookie.Value
+		}
+	case "outranked":
+		return "another rule comes first (longest path, then header, then cookie)"
+	}
+	return sk.Why
 }
 
 // whyNot says why a rule doesn't take req: what it needs, or what won.
@@ -179,16 +201,55 @@ func (e *Env) Resolve(ctx context.Context, q ResolveQuery) (*Resolved, error) {
 	}
 	host := strings.ToLower(req.URL.Hostname())
 	out := &Resolved{Host: host, Path: req.URL.Path, Skipped: []ResolvedRule{}}
-	routes, err := e.almRoutes(ctx)
-	if err != nil {
-		return nil, fmt.Errorf("asking alm's proxy: %w", err)
-	}
 	st, err := e.store().Load()
 	if err != nil {
 		return nil, err
 	}
-	ours := map[int]state.Rule{} // alm rule index → preview's rule
-	route, ok := routes[host]
+	var (
+		route alm.Route
+		ok    bool
+		best  = -1
+		notes []string // per rule: why it doesn't apply
+	)
+	if alm.CanMatch(ctx) {
+		// alm 0.16.0+: the proxy's own matching says which rule wins.
+		m, merr := alm.ProxyMatch(ctx, req.URL.String(), q.Headers, q.Cookies)
+		if merr != nil {
+			return nil, fmt.Errorf("asking alm's proxy: %w", merr)
+		}
+		out.Redirect = m.Redirect
+		if m.Link != nil {
+			ok = true
+			route = *m.Link
+			route.Rules = nil
+			if m.Rule != nil {
+				best = 0
+				route.Rules = append(route.Rules, *m.Rule)
+				notes = append(notes, "")
+			}
+			for _, sk := range m.Skipped {
+				route.Rules = append(route.Rules, sk.Rule)
+				notes = append(notes, skipNote(sk))
+			}
+		}
+	} else {
+		routes, rerr := e.almRoutes(ctx)
+		if rerr != nil {
+			return nil, fmt.Errorf("asking alm's proxy: %w", rerr)
+		}
+		route, ok = routes[host]
+		if ok {
+			best = pickRule(route.Rules, req)
+			for i, a := range route.Rules {
+				n := ""
+				if i != best {
+					n = whyNot(a, req, best >= 0)
+				}
+				notes = append(notes, n)
+			}
+		}
+	}
+	ours := map[int]state.Rule{} // rule index → preview's rule
 	if !ok {
 		out.Why = "alm's proxy has no link for " + host
 		if p, _ := hostOwner(st, host); p != nil {
@@ -215,12 +276,10 @@ func (e *Env) Resolve(ctx context.Context, q ResolveQuery) (*Resolved, error) {
 		}
 		return rr
 	}
-	best := pickRule(route.Rules, req)
-	for i, a := range route.Rules {
-		if i == best {
-			continue
+	for i := range route.Rules {
+		if i != best {
+			out.Skipped = append(out.Skipped, view(i, notes[i]))
 		}
-		out.Skipped = append(out.Skipped, view(i, whyNot(a, req, best >= 0)))
 	}
 
 	var p *state.Preview
