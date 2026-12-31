@@ -39,6 +39,11 @@ export interface Attachment {
   hook_error?: string
 }
 
+export interface Autosleep {
+  default: string
+  projects: Record<string, string> | null
+}
+
 export interface Check {
   name: string
   status: string

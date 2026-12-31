@@ -129,7 +129,7 @@ func (s *Server) putSettings(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
-	s.events.stale(Stale{Kind: "settings", Paths: []string{"/api/settings"}})
+	s.events.stale(Stale{Kind: "settings", Paths: []string{"/api/settings", "/api/autosleep"}})
 	reply(w, s.settings())
 }
 

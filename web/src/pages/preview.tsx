@@ -3,6 +3,7 @@ import { useMemo, useState } from "react"
 import { toast } from "sonner"
 import { DataTable, RowHead, RowLink, Td, Th, Tr } from "@/components/app/data-table"
 import { Address, Facts, IconButton, PageHeader, Panel, RefPill, Section, StatePill, Tag, type Fact } from "@/components/app/parts"
+import { ProjectAutosleep } from "@/components/app/project-autosleep"
 import { ServiceMenu } from "@/components/app/service-menu"
 import { Link } from "@/components/app/router"
 import {
@@ -196,9 +197,7 @@ function SettingsTab({ st }: { st: Status }) {
           ]}
         />
       </Panel>
-      <p className="px-1 text-[13px] text-muted-foreground">
-        Autosleep and wiring come to this tab later. Until then: <span className="font-mono">alm pv autosleep</span>.
-      </p>
+      <ProjectAutosleep project={st.id.split("/")[0]} />
     </div>
   )
 }
