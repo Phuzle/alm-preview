@@ -13,6 +13,14 @@ export function formatBytes(b: number): string {
   return `${Math.round(b)} B`
 }
 
+/** An item's size in the page's one format: from its bytes when known,
+ * else Docker's own text. */
+export function sizeOf(it: Pick<Item, "size" | "bytes"> | undefined): string {
+  if (!it) return ""
+  if (it.bytes) return formatBytes(it.bytes)
+  return it.size ?? ""
+}
+
 const plural = (n: number, one: string, many = one + "s") => `${n} ${n === 1 ? one : many}`
 
 export interface Group {

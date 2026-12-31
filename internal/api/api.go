@@ -479,20 +479,22 @@ func (s *Server) addRoute(w http.ResponseWriter, r *http.Request) {
 		Service string `json:"service"`
 		Current bool   `json:"current"`
 		To      string `json:"to"`
-		Header  string `json:"header"`
+		Path    string `json:"path"`
+		Header  string `json:"header"` // "NAME: VALUE"
+		Cookie  string `json:"cookie"` // "NAME=VALUE"
 	}
 	if err := readJSON(r, &in); err != nil {
 		fail(w, http.StatusBadRequest, err)
 		return
 	}
-	if in.ID == "" || in.To == "" || in.Header == "" {
-		fail(w, http.StatusBadRequest, errors.New("id, to and header ('NAME: VALUE') are required"))
+	if in.ID == "" || in.To == "" || in.Path == "" && in.Header == "" && in.Cookie == "" {
+		fail(w, http.StatusBadRequest, errors.New("id, to and a path, header ('NAME: VALUE') or cookie (NAME=VALUE) are required"))
 		return
 	}
 	defer s.events.poke()
 	ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
 	defer cancel()
-	res, err := s.Backend.Route(ctx, preview.RouteOptions{On: in.ID, Service: in.Service, Current: in.Current, To: in.To, Header: in.Header})
+	res, err := s.Backend.Route(ctx, preview.RouteOptions{On: in.ID, Service: in.Service, Current: in.Current, To: in.To, Path: in.Path, Header: in.Header, Cookie: in.Cookie})
 	if err != nil {
 		fail(w, statusOf(err), err)
 		return

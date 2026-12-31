@@ -10,7 +10,7 @@ import { ApiError, apiSend, pagePath, previewPath } from "@/lib/api"
 import type { Item, LongStarted, RemovePlan, Snapshot } from "@/lib/api-types"
 import { queryClient, useApi } from "@/lib/query"
 import { useRouter } from "@/lib/router-context"
-import { buttonLabel, countData, formatBytes, groups, keptLine } from "@/lib/remove"
+import { buttonLabel, countData, formatBytes, groups, keptLine, sizeOf } from "@/lib/remove"
 import { useLongAction } from "@/lib/use-long"
 import { cn } from "@/lib/utils"
 
@@ -122,7 +122,7 @@ export default function RemovePage({ project, slug }: { project: string; slug: s
                           key={g.kind + it.name}
                           it={it}
                           danger={isData}
-                          note={isData ? `deleted${it.size ? ` · ${it.size}` : ""}` : it.kind === "hook" ? "runs" : "removed"}
+                          note={isData ? `deleted${sizeOf(it) ? ` · ${sizeOf(it)}` : ""}` : it.kind === "hook" ? "runs" : "removed"}
                         />
                       )
                     }),
@@ -130,7 +130,7 @@ export default function RemovePage({ project, slug }: { project: string; slug: s
                   {!data &&
                     (plan.data.kept ?? []).map((it) => {
                       const sized = dataItems.find((d) => d.name === it.name)
-                      return <Row key={"kept" + it.name} it={it} dim note={`kept${sized?.size ? ` · ${sized.size}` : ""}`} />
+                      return <Row key={"kept" + it.name} it={it} dim note={`kept${sizeOf(sized) ? ` · ${sizeOf(sized)}` : ""}`} />
                     })}
                 </ul>
               )}

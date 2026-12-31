@@ -12,6 +12,10 @@ describe("isErrorLine", () => {
     ["GET /checkout 200 18ms", false],
     ["terror of the deep", false],
     ["0 errors, 1 fatal", true],
+    ['{"severity_text":"INFO","body":"export failed: retrying"}', false],
+    ['{"level":"error","msg":"db down"}', true],
+    ['time=1 level=warn msg="request failed"', false],
+    ["level=ERROR msg=boom", true],
   ])("%s", (text, want) => expect(isErrorLine(text)).toBe(want))
 })
 
