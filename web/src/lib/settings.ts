@@ -1,6 +1,8 @@
 // The autosleep default as the Settings page offers it. The API takes a Go
 // duration ("2h", "30m") or "off".
 
+import type { Autosleep } from "./api-types"
+
 export const sleepChoices: { value: string; label: string }[] = [
   { value: "off", label: "Never" },
   { value: "30m", label: "After 30 min idle" },
@@ -36,4 +38,23 @@ export function sleepLabel(v: string): string {
 export function choicesWith(v: string): { value: string; label: string }[] {
   if (sleepChoices.some((c) => c.value === v)) return sleepChoices
   return [...sleepChoices, { value: v, label: sleepLabel(v) }]
+}
+
+/** A project's autosleep (T-27): its own value if it has one, else the default. */
+export function sleepFor(a: Autosleep, project: string): { value: string; own: boolean } {
+  const own = a.projects?.[project]
+  return own ? { value: own, own: true } : { value: a.default, own: false }
+}
+
+/** A project's picker: "Default" (naming what that is) first, then the choices. */
+export function projectChoices(a: Autosleep, project: string): { value: string; label: string }[] {
+  const own = a.projects?.[project]
+  return [{ value: "default", label: `Default: ${sleepLabel(a.default)}` }, ...choicesWith(own ?? "off")]
+}
+
+/** The projects with a value of their own, by name. */
+export function ownSleep(a: Autosleep): { project: string; label: string }[] {
+  return Object.entries(a.projects ?? {})
+    .sort(([x], [y]) => x.localeCompare(y))
+    .map(([project, v]) => ({ project, label: sleepLabel(v) }))
 }

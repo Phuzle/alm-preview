@@ -254,6 +254,7 @@ function manyPreviews(n: number): Pv[] {
 
 let scenario: Scenario = (process.env.MOCK_SCENARIO as Scenario) || "normal"
 let settings = { theme: "system", banner: false, shortcuts: true, sleep_after: "2h" }
+const projectSleep: Record<string, string> = { "docs-site": "off" }
 
 interface Act {
   id: string
@@ -931,9 +932,24 @@ async function handle(req: IncomingMessage, res: ServerResponse): Promise<boolea
         return (json(res, 400, { error: `sleep_after "${b.sleep_after}": give a duration like 30m or 4h, or off` }), true)
       settings = { ...settings, ...b }
       if (settings.sleep_after === "0") settings.sleep_after = "off"
-      stale("settings", ["/api/settings"])
+      stale("settings", ["/api/settings", "/api/autosleep"])
     }
     return (json(res, 200, settings), true)
+  }
+  // A project's own autosleep (T-27); docs-site never sleeps.
+  const autosleep = () => ({ default: settings.sleep_after, projects: { ...projectSleep } })
+  if (path === "/api/autosleep" && method === "GET") return (json(res, 200, autosleep()), true)
+  const as = /^\/api\/autosleep\/([^/]+)$/.exec(path)
+  if (as && method === "PUT") {
+    const name = decodeURIComponent(as[1])
+    const v = (JSON.parse((await readBody(req)) || "{}") as { sleep_after?: string }).sleep_after
+    if (!/^[a-z0-9-]+$/.test(name)) return (json(res, 400, { error: `"${name}" is not a project name` }), true)
+    if (v === undefined || !/^(default|off|0|(\d+(h|m))+)$/.test(v))
+      return (json(res, 400, { error: `sleep_after "${v ?? ""}": give a duration like 30m or 4h, off, or default` }), true)
+    if (v === "default") delete projectSleep[name]
+    else projectSleep[name] = v === "0" ? "off" : v
+    stale("settings", ["/api/autosleep"])
+    return (json(res, 200, autosleep()), true)
   }
   if (path === "/api/activity") return (json(res, 200, activityList()), true)
   if (path.startsWith("/api/activity/")) {

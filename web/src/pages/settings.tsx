@@ -3,15 +3,16 @@ import { Monitor, Moon, Sun } from "lucide-react"
 import { useEffect, useState, type ReactNode } from "react"
 import { toast } from "sonner"
 import { PageHeader, Panel } from "@/components/app/parts"
+import { Link } from "@/components/app/router"
 import { Button } from "@/components/ui/button"
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from "@/components/ui/dialog"
 import { Skeleton } from "@/components/ui/skeleton"
 import { Switch } from "@/components/ui/switch"
 import { ApiError, apiSend } from "@/lib/api"
-import type { PairCode, PairedBrowser, PairingInfo, Settings } from "@/lib/api-types"
+import type { Autosleep, PairCode, PairedBrowser, PairingInfo, Settings } from "@/lib/api-types"
 import { ago, duration } from "@/lib/activity"
 import { queryClient, useApi } from "@/lib/query"
-import { choicesWith } from "@/lib/settings"
+import { choicesWith, ownSleep } from "@/lib/settings"
 import { useTheme, type Theme } from "@/lib/theme-context"
 import { useNow } from "@/lib/use-now"
 import { cn, selectClass } from "@/lib/utils"
@@ -234,6 +235,8 @@ export default function SettingsPage() {
   const settings = useApi<Settings>("/api/settings")
   const save = useSaveSettings()
   const s = settings.data
+  const auto = useApi<Autosleep>("/api/autosleep")
+  const own = auto.data ? ownSleep(auto.data) : []
   const failed = settings.isError ? (
     <p role="alert" className="m-0 px-5 py-4 text-sm text-red-700 dark:text-red-300">
       Settings aren't known: {settings.error.message}
@@ -260,9 +263,22 @@ export default function SettingsPage() {
               label="Autosleep"
               id="set-sleep"
               hint={
-                <>
-                  A project can override it: <code className="font-mono">alm pv autosleep --project</code>
-                </>
+                own.length ? (
+                  <>
+                    Own value:{" "}
+                    {own.map((o, i) => (
+                      <span key={o.project}>
+                        {i > 0 && ", "}
+                        <Link to={`/?q=${encodeURIComponent(o.project)}`} className="link">
+                          {o.project}
+                        </Link>{" "}
+                        ({o.label})
+                      </span>
+                    ))}
+                  </>
+                ) : (
+                  "A project can have its own, on a preview's Settings tab."
+                )
               }
             >
               <select aria-labelledby="set-sleep" value={s.sleep_after} onChange={(e) => save.mutate({ sleep_after: e.target.value })} className={selectClass}>

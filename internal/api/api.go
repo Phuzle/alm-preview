@@ -121,6 +121,8 @@ func (s *Server) Handler() http.Handler {
 	m.HandleFunc("POST /api/logout", s.logout)
 	m.HandleFunc("GET /api/settings", s.authed(s.getSettings))
 	m.HandleFunc("PUT /api/settings", s.authed(s.putSettings))
+	m.HandleFunc("GET /api/autosleep", s.authed(s.getAutosleep))
+	m.HandleFunc("PUT /api/autosleep/{project}", s.authed(s.putAutosleep))
 	m.HandleFunc("GET /api/pairing", s.authed(s.pairingList))
 	m.HandleFunc("POST /api/pairing/code", s.authed(s.appOnly(s.pairingCode)))
 	m.HandleFunc("DELETE /api/pairing/{id}", s.authed(s.appOnly(s.pairingRemove)))
