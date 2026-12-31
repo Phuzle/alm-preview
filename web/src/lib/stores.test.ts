@@ -94,7 +94,12 @@ test("dropCommand per kind", () => {
   const a = (kind: string, name: string) => dropCommand({ id: "", name, kind, removal: "kept" })
   expect(a("postgres", "shop_a")).toBe('DROP DATABASE "shop_a";')
   expect(a("mysql", "shop_a")).toBe("DROP DATABASE `shop_a`;")
-  expect(a("vault", "secret/shop/a")).toBe("vault kv metadata delete secret/shop/a")
+  expect(a("vault", "secret/shop/a")).toBe("vault kv metadata delete 'secret/shop/a'")
+  expect(a("redis", "3")).toBe("redis-cli -n 3 flushdb")
+  expect(a("redis", "shop")).toBeNull()
+  expect(a("postgres", 'a"b')).toBe('DROP DATABASE "a""b";')
+  expect(a("mongo", 'a"b')).toBe('db.getSiblingDB("a\\"b").dropDatabase()')
+  expect(a("postgres", "")).toBeNull()
   expect(a("volume", "x")).toBeNull()
 })
 

@@ -6,6 +6,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"net"
@@ -384,9 +385,15 @@ func Memory(ctx context.Context, names []string) map[string]string {
 	return out
 }
 
-// RemoveVolume removes a volume.
+// ErrVolumeInUse: Docker refused to remove a volume a container uses.
+var ErrVolumeInUse = errors.New("volume is in use")
+
+// RemoveVolume removes a volume, never with -f.
 func RemoveVolume(ctx context.Context, name string) error {
-	_, err := run(ctx, "volume", "rm", name)
+	_, err := run(ctx, "volume", "rm", "--", name)
+	if err != nil && strings.Contains(err.Error(), "in use") {
+		return fmt.Errorf("%w: %v", ErrVolumeInUse, err)
+	}
 	return err
 }
 
@@ -409,13 +416,17 @@ func RemoveContainer(ctx context.Context, name string) error {
 }
 
 // VolumeProject is the compose project that made the volume name ("" for
-// none), and whether Docker has it at all.
-func VolumeProject(ctx context.Context, name string) (string, bool) {
-	out, err := run(ctx, "volume", "inspect", "--format", `{{index .Labels "com.docker.compose.project"}}`, name)
+// none), and whether Docker has it at all. An error is Docker failing, not
+// a missing volume.
+func VolumeProject(ctx context.Context, name string) (string, bool, error) {
+	out, err := run(ctx, "volume", "inspect", "--format", `{{index .Labels "com.docker.compose.project"}}`, "--", name)
 	if err != nil {
-		return "", false
+		if strings.Contains(strings.ToLower(err.Error()), "no such volume") {
+			return "", false, nil
+		}
+		return "", false, err
 	}
-	return strings.TrimSpace(out), true
+	return strings.TrimSpace(out), true, nil
 }
 
 // VolumeUsers lists the containers, running or not, that mount the volume

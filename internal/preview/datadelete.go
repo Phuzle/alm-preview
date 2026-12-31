@@ -2,6 +2,7 @@ package preview
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"slices"
 	"strings"
@@ -24,7 +25,10 @@ func (e *Env) DeleteData(ctx context.Context, id string) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	project, exists := dock.VolumeProject(ctx, name)
+	project, exists, err := dock.VolumeProject(ctx, name)
+	if err != nil {
+		return "", err
+	}
 	if !exists {
 		return "", fmt.Errorf("%w: Docker has no volume %s", ErrRefused, name)
 	}
@@ -37,6 +41,10 @@ func (e *Env) DeleteData(ctx context.Context, id string) (string, error) {
 		return "", err
 	}
 	if err := dock.RemoveVolume(ctx, name); err != nil {
+		if errors.Is(err, dock.ErrVolumeInUse) {
+			// Started since the checks above: Docker kept it.
+			return "", fmt.Errorf("%w: %s came into use just now: nothing was deleted", ErrRefused, name)
+		}
 		return "", err
 	}
 	if owner != "" {

@@ -176,19 +176,22 @@ export function deleteText(stores: Store[]): { title: string; body: string; butt
 /** How to drop an area yourself, inside its service: the statement to
  * run, or null for a volume. A Redis area's name is taken as a key prefix. */
 export function dropCommand(s: Store): string | null {
+  const n = s.name
+  if (!n) return null
   switch (s.kind) {
     case "postgres":
-      return `DROP DATABASE "${s.name}";`
+      return `DROP DATABASE "${n.replaceAll('"', '""')}";`
     case "mysql":
-      return `DROP DATABASE \`${s.name}\`;`
+      return `DROP DATABASE \`${n.replaceAll("`", "``")}\`;`
     case "clickhouse":
-      return `DROP DATABASE ${s.name};`
+      return `DROP DATABASE \`${n.replaceAll("`", "\\`")}\`;`
     case "mongo":
-      return `db.getSiblingDB("${s.name}").dropDatabase()`
+      return `db.getSiblingDB(${JSON.stringify(n)}).dropDatabase()`
     case "redis":
-      return `redis-cli --scan --pattern '${s.name}*' | xargs redis-cli del`
+      // A redis area is a database number (redis://host/3).
+      return /^\d+$/.test(n) ? `redis-cli -n ${n} flushdb` : null
     case "vault":
-      return `vault kv metadata delete ${s.name}`
+      return `vault kv metadata delete '${n.replaceAll("'", "'\\''")}'`
     default:
       return null
   }
