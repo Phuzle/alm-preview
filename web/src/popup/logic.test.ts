@@ -1,6 +1,19 @@
 import { describe, expect, test } from "bun:test"
 import type { HostInfo, Row, RuleRow, Snapshot } from "@/lib/api-types"
-import { backendNote, backendsFor, control, filterBackends, findHost, formatCode, headerFor, previewPage, shortList, tabProblem, type TabHeader } from "./logic"
+import {
+  backendNote,
+  backendsFor,
+  control,
+  filterBackends,
+  findHost,
+  formatCode,
+  headerFor,
+  others,
+  previewPage,
+  shortList,
+  tabFix,
+  type TabHeader,
+} from "./logic"
 
 const row = (id: string, state: string, branch = ""): Row => ({
   id,
@@ -133,12 +146,27 @@ describe("shortList", () => {
   })
 })
 
-describe("tabProblem", () => {
-  const s = snap([row("shop/checkout", "running"), row("shop/search", "unhealthy (1)"), row("shop/payments", "sleeping")])
-  test("failing → View logs; asleep → Wake; running → nothing", () => {
-    expect(tabProblem(s, "shop/search", true)).toEqual({ id: "shop/search", text: "search (this tab's backend): unhealthy (1)", action: "logs" })
-    expect(tabProblem(s, "shop/payments", false)).toEqual({ id: "shop/payments", text: "payments is asleep", action: "wake" })
-    expect(tabProblem(s, "shop/checkout", false)).toBeUndefined()
+describe("tabFix and others", () => {
+  test("the tab's one fix: Wake, Start, Restart, or none", () => {
+    expect(tabFix("asleep")).toBe("wake")
+    expect(tabFix("stopped")).toBe("start")
+    expect(tabFix("failing")).toBe("restart")
+    expect(tabFix("running")).toBeUndefined()
+    expect(tabFix("starting")).toBeUndefined()
+  })
+  test("others leaves out this tab's preview and keeps at most four", () => {
+    const s = snap([
+      row("shop/checkout", "running"),
+      row("shop/a", "running"),
+      row("shop/b", "failed"),
+      row("shop/c", "sleeping"),
+      row("docs/x", "running"),
+      row("docs/y", "stopped"),
+    ])
+    const o = others(s, "shop", "shop/checkout")
+    expect(o.total).toBe(6)
+    expect(o.rows.map((r) => r.row.id)).toEqual(["shop/b", "shop/a", "shop/c", "docs/x"])
+    expect(o.rows[0].action).toBe("restart")
   })
 })
 

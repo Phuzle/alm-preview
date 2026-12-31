@@ -623,22 +623,25 @@ browsers, and there is no MCP tool for pairing.
 What it does:
 
 - **Popup** (slim; everything you read or confirm is in the dashboard):
-  which preview answers the current tab and its backend switch (below); one
-  line with Wake or View logs when that preview is asleep or failing; a short
-  list of previews (this tab's project first, failing first) where a row
-  opens its page in the dashboard and one button sleeps, wakes or starts it;
-  "All N previews" and "Open dashboard". Links go to exact pages
-  (`/p/PROJECT/SLUG/logs`) and reuse an open dashboard tab, unless a dialog
-  is open or something is typed there. The theme follows the dashboard's
-  setting (Light, Dark or System).
+  a "N to fix" badge, the same count as the Overview, that opens Doctor;
+  the preview answering the current tab with its state, its one fix (Wake,
+  Start or Restart), a broken one's reason with Logs, and its backend
+  switch (below); up to four other previews (this tab's project first,
+  broken first), each opening its page in the dashboard, with one button:
+  Restart a broken one, Wake, Start or Sleep; "All N" and "Open
+  dashboard". Links go to exact pages (`/p/PROJECT/SLUG/logs`) and reuse an
+  open dashboard tab, unless a dialog is open or something is typed there.
+  The theme follows the dashboard's setting (Light, Dark or System). To
+  look at it without the extension: `cd web && MOCK=1 bunx vite`, then
+  `/mock/popup.html?url=https://checkout.shop.localhost/`.
 - **Badge:** the toolbar shows which preview the current tab is on, from its
   hostname; purple when the tab has a backend override.
 - **Page banner:** an optional thin bar, `slug · branch · commit`, turned on
   in the popup's ⋯ menu and hidden per tab with its ×.
 - **Per-tab backend:** for a shared frontend (`PROJECT.localhost` or a
   preview's own address), the popup's "This tab" picks a backend for that
-  tab alone: a segmented control for up to three, a list with search from
-  the fourth, each with its state; picking a preview without a rule adds a
+  tab alone: buttons for up to three, a menu from the fourth, each with
+  its state; picking a preview without a rule adds a
   `route --header` rule, and picking a sleeping one says it wakes it (about
   as long as it took last time). A `declarativeNetRequest` session
   rule scoped to the tab adds the header (`X-Preview: SLUG` for rules the

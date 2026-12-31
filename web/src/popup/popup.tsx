@@ -1,14 +1,15 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react"
-import { ExternalLink, MoreHorizontal } from "lucide-react"
+import { ExternalLink, MoreHorizontal, Stethoscope } from "lucide-react"
 import { ApiError, apiOptions, apiSend, previewPath } from "@/lib/api"
-import type { Settings, Snapshot } from "@/lib/api-types"
+import type { DoctorReport, Settings, Snapshot } from "@/lib/api-types"
+import { anyBroken, problems } from "@/lib/problems"
 import { queryClient, signedOut, useApi } from "@/lib/query"
 import { applyTheme, type Theme } from "@/lib/theme-context"
 import { cn } from "@/lib/utils"
 import { API, currentTab, forget, openDashboard, send, store, stored, tabHeaders, version, type Stored } from "./ext"
 import { useLiveSnapshot, type Conn } from "./live"
-import { findHost, headerFor, previewPage, rowOf, shortList, tabProblem, type Backend, type TabHeader } from "./logic"
-import { LogoA } from "./logo"
+import { findHost, headerFor, others, previewPage, rowOf, type Backend, type TabHeader } from "./logic"
+import { Logo } from "@/components/app/state"
 import { Pair } from "./pair"
 import { ShortList } from "./short-list"
 import { ThisTab } from "./this-tab"
@@ -56,6 +57,7 @@ export function Popup() {
   const paired = Boolean(boot && token)
   const snapQ = useApi<Snapshot>(paired ? "/api/previews" : null)
   const settings = useApi<Settings>(paired ? "/api/settings" : null)
+  const doctor = useApi<DoctorReport>(paired ? "/api/doctor" : null)
 
   // The theme the dashboard set, kept for the next popup's first paint.
   useEffect(() => {
@@ -104,8 +106,10 @@ export function Popup() {
   const info = findHost(snap, tab?.url)
   const active = info ? headers[info.host] : undefined
   const answering = active?.target ?? info?.id
-  const problem = tabProblem(snap, answering, Boolean(active))
-  const list = useMemo(() => shortList(snap, info?.project, info?.id), [snap, info?.project, info?.id])
+  // The list leaves out the preview the card shows (names once).
+  const list = useMemo(() => others(snap, info?.project, answering), [snap, info?.project, answering])
+  // The one count every page shows: objects that need you (problems.ts).
+  const trouble = problems(snap, doctor.data)
   const wakeSeconds = (id: string) => {
     if (wakeTimes[id]) return wakeTimes[id]
     const known = Object.values(wakeTimes).sort((a, b) => a - b)
@@ -128,7 +132,7 @@ export function Popup() {
     snapQ.refetch()
   }
 
-  const action = (id: string, a: "sleep" | "wake" | "start") =>
+  const action = (id: string, a: "sleep" | "wake" | "start" | "restart") =>
     run(id, async () => {
       const t0 = Date.now()
       await apiSend("POST", `${previewPath(id)}/${a}`)
@@ -171,8 +175,14 @@ export function Popup() {
 
   const down = snapQ.error instanceof ApiError && snapQ.error.status !== 401
   return (
-    <div className="flex max-h-[600px] min-h-[420px] flex-col">
-      <Header conn={paired ? (down ? "down" : live) : "unpaired"} menu={paired ? () => setMenu((m) => !m) : undefined} />
+    <div className="relative flex max-h-[600px] min-h-[420px] flex-col">
+      <div aria-hidden="true" className="halo pointer-events-none absolute inset-x-0 top-0 h-[260px] opacity-80" />
+      <Header
+        conn={paired ? (down ? "down" : live) : "unpaired"}
+        menu={paired ? () => setMenu((m) => !m) : undefined}
+        trouble={paired && snap ? trouble.length : 0}
+        broken={anyBroken(trouble)}
+      />
       {menu && (
         <div className="flex flex-col gap-2 border-b bg-muted/50 px-3.5 py-2.5 text-xs">
           <label className="flex items-center gap-2">
@@ -225,63 +235,40 @@ export function Popup() {
         <main className="grow px-4 py-5 text-[13px] text-muted-foreground">Loading…</main>
       ) : (
         <>
-          {info && (
-            <ThisTab
-              snap={snap}
-              info={info}
-              active={active}
-              wakeSeconds={wakeSeconds}
-              busy={busy.has(info.id)}
-              onPick={pick}
-              onClearStale={() => setHeader(null)}
+          <div className="relative flex min-h-0 grow flex-col gap-3 overflow-y-auto px-3 pb-3">
+            {info ? (
+              <ThisTab
+                snap={snap}
+                info={info}
+                active={active}
+                wakeSeconds={wakeSeconds}
+                busy={busy.has(info.id)}
+                working={busy}
+                onPick={pick}
+                onClearStale={() => setHeader(null)}
+                onFix={action}
+                onOpen={(id, t) => openDashboard(previewPage(id, t))}
+              />
+            ) : null}
+            {message && (
+              <div role="alert" className="px-1 text-xs text-red-700 dark:text-red-300">
+                {message}
+              </div>
+            )}
+            <ShortList
+              rows={list.rows}
+              total={list.total}
+              busy={busy}
+              onOpen={(id) => openDashboard(previewPage(id))}
+              onAction={action}
+              onAll={() => openDashboard("/")}
             />
-          )}
-          {problem && (
-            <div
-              role="status"
-              className={cn(
-                "mx-3 mt-2.5 flex items-center gap-2 rounded-[10px] border px-2.5 py-2 text-xs",
-                problem.action === "logs"
-                  ? "border-red-200 bg-red-50 text-red-800 dark:border-red-900 dark:bg-red-950/50 dark:text-red-200"
-                  : "border-blue-200 bg-blue-50 text-blue-800 dark:border-blue-900 dark:bg-blue-950/50 dark:text-blue-200",
-              )}
-            >
-              <span className="min-w-0 grow truncate" title={problem.text}>
-                {problem.text}
-              </span>
-              {problem.action === "logs" ? (
-                <button className="shrink-0 font-semibold underline" onClick={() => openDashboard(previewPage(problem.id, "logs"))}>
-                  View logs
-                </button>
-              ) : (
-                <button
-                  className="shrink-0 font-semibold underline disabled:opacity-60"
-                  disabled={busy.has(problem.id)}
-                  onClick={() => action(problem.id, "wake")}
-                >
-                  {busy.has(problem.id) ? "Waking…" : "Wake"}
-                </button>
-              )}
-            </div>
-          )}
-          {message && (
-            <div role="alert" className="mx-3 mt-2 text-xs text-red-700 dark:text-red-300">
-              {message}
-            </div>
-          )}
-          <ShortList
-            rows={list.rows}
-            total={list.total}
-            tabProject={info?.project}
-            busy={busy}
-            onOpen={(id) => openDashboard(previewPage(id))}
-            onAction={action}
-            onAll={() => openDashboard("/")}
-          />
-          <footer className="flex items-center gap-2 border-t px-3 py-2.5">
+          </div>
+          <footer className="relative border-t border-border/70 p-3">
             <button
+              type="button"
               onClick={() => openDashboard(info ? previewPage(answering ?? info.id) : "/")}
-              className="flex h-9 grow items-center justify-center gap-2 rounded-lg bg-indigo-600 text-[13px] font-semibold text-white outline-none hover:bg-indigo-700 focus-visible:ring-2 focus-visible:ring-ring/60"
+              className="btn btn-primary h-9 w-full justify-center"
             >
               Open dashboard
               <ExternalLink className="size-3.5" aria-hidden="true" />
@@ -300,18 +287,40 @@ const connLook: Record<Conn, { word: string; dot: string; text: string }> = {
   unpaired: { word: "Not paired", dot: "bg-zinc-400", text: "text-muted-foreground" },
 }
 
-function Header({ conn, menu }: { conn: Conn; menu?: () => void }) {
+function Header({ conn, menu, trouble, broken }: { conn: Conn; menu?: () => void; trouble: number; broken: boolean }) {
   const c = connLook[conn]
   return (
-    <header className="flex h-12 shrink-0 items-center gap-2.5 border-b pr-2 pl-3.5">
-      <LogoA className="size-5" />
+    <header className="relative flex h-12 shrink-0 items-center gap-2 pr-2 pl-3.5">
+      <Logo className="size-5" />
       <strong className="grow text-sm font-semibold">alm-preview</strong>
-      <span role="status" className={cn("flex items-center gap-1.5 text-xs", c.text)}>
-        <span aria-hidden="true" className={cn("size-2 rounded-full", c.dot)} />
-        {c.word}
-      </span>
+      {/* Live is the normal case: only trouble with the connection shows. */}
+      {conn !== "live" && (
+        <span role="status" className={cn("flex items-center gap-1.5 text-xs", c.text)}>
+          <span aria-hidden="true" className={cn("size-2 rounded-full", c.dot)} />
+          {c.word}
+        </span>
+      )}
+      {trouble > 0 && (
+        <button
+          type="button"
+          onClick={() => openDashboard("/doctor")}
+          title="Open Doctor in the dashboard"
+          className={cn(
+            "inline-flex h-7 items-center gap-1.5 rounded-full px-2.5 text-xs font-medium outline-none hover:brightness-110 focus-visible:ring-2 focus-visible:ring-ring/60",
+            broken ? "bg-red-100 text-red-800 dark:bg-red-400/13 dark:text-red-300" : "bg-amber-100 text-amber-800 dark:bg-amber-400/12 dark:text-amber-300",
+          )}
+        >
+          <Stethoscope aria-hidden="true" className="size-3.5" />
+          {trouble} to fix
+        </button>
+      )}
       {menu && (
-        <button aria-label="More" onClick={menu} className="flex size-8 items-center justify-center rounded-lg text-muted-foreground hover:bg-muted">
+        <button
+          type="button"
+          aria-label="More"
+          onClick={menu}
+          className="flex size-8 items-center justify-center rounded-[9px] text-muted-foreground hover:bg-foreground/7"
+        >
           <MoreHorizontal className="size-4" aria-hidden="true" />
         </button>
       )}

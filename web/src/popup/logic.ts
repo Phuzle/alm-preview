@@ -114,22 +114,14 @@ export function backendNote(b: Backend, ownSlug: string, wakeSeconds: number | u
 export const headerFor = (b: Backend) =>
   b.rule?.header ? { name: b.rule.header.name, value: b.rule.header.value } : { name: SWITCH_HEADER, value: slugOf(b.id) }
 
-// ---- the tab's problem ----
+// ---- the tab's one fix ----
 
-export interface Problem {
-  id: string
-  text: string
-  action: "wake" | "logs"
-}
-
-/** One line when the preview that answers this tab is failing or asleep. */
-export function tabProblem(snap: Snapshot | undefined, answering: string | undefined, viaHeader: boolean): Problem | undefined {
-  const row = rowOf(snap, answering)
-  if (!row) return undefined
-  const look = classify(row.state)
-  const who = `${slugOf(row.id)}${viaHeader ? " (this tab's backend)" : ""}`
-  if (look.kind === "failing") return { id: row.id, text: `${who}: ${look.detail || look.word.toLowerCase()}`, action: "logs" }
-  if (look.kind === "asleep") return { id: row.id, text: `${who} is asleep`, action: "wake" }
+/** The one button that fixes the state of the preview answering this tab:
+ * Wake when asleep, Start when stopped, Restart when broken. */
+export function tabFix(kind: Kind): "wake" | "start" | "restart" | undefined {
+  if (kind === "asleep") return "wake"
+  if (kind === "stopped") return "start"
+  if (kind === "failing") return "restart"
   return undefined
 }
 
@@ -141,13 +133,15 @@ export interface ListRow {
   thisTab: boolean
   /** Under the name: the state's word (none for running) and what else is worth saying. */
   sub: string
-  action?: "sleep" | "wake" | "start"
+  action?: "sleep" | "wake" | "start" | "restart"
 }
 
 export function rowAction(kind: Kind): ListRow["action"] {
   if (kind === "asleep") return "wake"
   if (kind === "stopped") return "start"
-  if (kind === "running" || kind === "failing") return "sleep"
+  // Broken: Restart fixes it; Sleep would only hide it.
+  if (kind === "failing") return "restart"
+  if (kind === "running") return "sleep"
   return undefined
 }
 
@@ -182,6 +176,13 @@ export function shortList(
       a.row.id.localeCompare(b.row.id),
   )
   return { rows: rows.slice(0, limit), total: all.length }
+}
+
+/** The popup's list: up to `limit` previews other than this tab's own,
+ * in shortList's order; `total` counts every preview. */
+export function others(snap: Snapshot | undefined, tabProject: string | undefined, tabPreview: string | undefined, limit = 4) {
+  const { rows, total } = shortList(snap, tabProject, tabPreview, Number.MAX_SAFE_INTEGER)
+  return { rows: rows.filter((r) => r.row.id !== tabPreview).slice(0, limit), total }
 }
 
 // ---- the dashboard ----

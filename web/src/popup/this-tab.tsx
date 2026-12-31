@@ -1,9 +1,12 @@
+import { ChevronDown } from "lucide-react"
 import { useState } from "react"
-import { Search } from "lucide-react"
 import type { HostInfo, Snapshot } from "@/lib/api-types"
+import { StatePill } from "@/components/app/parts"
 import { StateDot } from "@/components/app/state"
+import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@/components/ui/dropdown-menu"
+import { classify } from "@/lib/states"
 import { cn } from "@/lib/utils"
-import { backendNote, backendsFor, control, filterBackends, headerRules, slugOf, type Backend, type TabHeader } from "./logic"
+import { backendNote, backendsFor, control, headerRules, rowOf, slugOf, tabFix, type Backend, type TabHeader } from "./logic"
 
 interface Props {
   snap: Snapshot
@@ -11,102 +14,138 @@ interface Props {
   active?: TabHeader
   wakeSeconds: (id: string) => number | undefined
   busy: boolean
+  /** Whose action is running, so its button says so. */
+  working: Set<string>
   onPick: (b: Backend) => void
   onClearStale: () => void
+  onFix: (id: string, action: "wake" | "start" | "restart") => void
+  onOpen: (id: string, tab?: "logs") => void
 }
 
-/** "This tab": which preview answers it, and the backend switch for this tab only. */
-export function ThisTab({ snap, info, active, wakeSeconds, busy, onPick, onClearStale }: Props) {
+const fixWord = { wake: ["Wake", "Waking…"], start: ["Start", "Starting…"], restart: ["Restart", "Restarting…"] } as const
+
+/** "This tab": the preview that answers it, its one fix, and the backend
+ * switch for this tab only (buttons up to three, a menu beyond). */
+export function ThisTab({ snap, info, active, wakeSeconds, busy, working, onPick, onClearStale, onFix, onOpen }: Props) {
   const backends = backendsFor(snap, info, active)
   const [hover, setHover] = useState<Backend | null>(null)
-  const [q, setQ] = useState("")
   const on = backends.find((b) => b.on) ?? backends[0]
   const shown = hover ?? on
   const kind = control(backends.length)
+  const answering = rowOf(snap, on?.id ?? info.id)
+  const look = classify(answering?.state)
+  const fix = tabFix(look.kind)
   // A header this tab still sends whose rule is gone.
   const stale =
     active && !headerRules(snap, info.host).some((r) => r.header?.name.toLowerCase() === active.name.toLowerCase() && r.header.value === active.value)
-
-  const item = (b: Backend, list: boolean) => (
-    <button
-      key={b.id}
-      role="radio"
-      aria-checked={b.on}
-      disabled={busy}
-      title={b.id}
-      onClick={() => !b.on && onPick(b)}
-      onMouseEnter={() => setHover(b)}
-      onMouseLeave={() => setHover(null)}
-      onFocus={() => setHover(b)}
-      onBlur={() => setHover(null)}
-      className={cn(
-        "flex min-w-0 items-center gap-1.5 rounded-md text-xs font-medium outline-none focus-visible:ring-2 focus-visible:ring-ring/60 disabled:opacity-60",
-        list ? "h-8 w-full px-2.5 text-left hover:bg-muted" : "h-8 justify-center px-2",
-        b.on ? "bg-background text-violet-700 shadow-sm dark:bg-zinc-700 dark:text-violet-200" : "text-foreground/80",
-      )}
-    >
-      <StateDot kind={b.look.kind} className="size-[7px]" />
-      <span className="truncate">{b.label}</span>
-      {list && b.look.kind !== "running" && <span className="ml-auto shrink-0 text-[11px] text-muted-foreground">{b.look.word}</span>}
-    </button>
-  )
+  const name = (b: Backend) => (b.own ? slugOf(b.id) : b.label)
 
   return (
-    <section className="flex flex-col gap-2.5 border-b border-border/60 px-3.5 py-3.5" aria-label="This tab">
-      <div className="flex min-w-0 items-baseline gap-2">
-        <span className="text-[11px] font-bold tracking-[0.06em] text-violet-700 uppercase dark:text-violet-300">This tab</span>
-        <span className="truncate font-mono text-xs text-muted-foreground" title={info.host}>
+    <section aria-label="This tab" className="glass flex flex-col gap-3 p-3.5">
+      <div className="flex min-w-0 items-center gap-2">
+        <span className="shrink-0 text-xs text-subtle">This tab</span>
+        <span className="min-w-0 truncate font-mono text-xs text-muted-foreground" title={info.host}>
           {info.host}
         </span>
       </div>
-      <div className="text-[13px] text-foreground/80">
-        {info.current ? `${info.project}.localhost shows ` : ""}
-        <strong className="font-semibold text-foreground">{slugOf(info.id)}</strong>
-        {` · ${info.service}`}
-        {on && !on.own && (
-          <>
-            {", answered by "}
-            <strong className="font-semibold text-violet-700 dark:text-violet-300">{on.label}</strong>
-          </>
+      <div className="flex min-w-0 items-center gap-2.5">
+        <button
+          type="button"
+          onClick={() => answering && onOpen(answering.id)}
+          className="min-w-0 truncate rounded text-left text-[15px] font-medium text-foreground outline-none hover:underline focus-visible:ring-2 focus-visible:ring-ring/60"
+          title={`Open ${answering?.id ?? info.id} in the dashboard`}
+        >
+          {answering?.id ?? info.id}
+        </button>
+        <StatePill state={answering?.state} />
+        <span className="grow" />
+        {answering && fix && (
+          <button
+            type="button"
+            className={cn("btn h-8 shrink-0 px-3 text-[13px]", fix !== "restart" && "btn-primary")}
+            disabled={working.has(answering.id)}
+            onClick={() => onFix(answering.id, fix)}
+          >
+            {fixWord[fix][working.has(answering.id) ? 1 : 0]}
+          </button>
         )}
       </div>
-      {kind === "segmented" && (
-        <div
-          role="radiogroup"
-          aria-label="Backend for this tab"
-          className="grid gap-1 rounded-lg bg-muted p-[3px]"
-          style={{ gridTemplateColumns: `repeat(${backends.length}, minmax(0, 1fr))` }}
-        >
-          {backends.map((b) => item(b, false))}
+      {look.kind === "failing" && answering && (
+        <div className="-mt-1.5 flex min-w-0 items-center gap-2 text-xs">
+          <span className="min-w-0 truncate font-mono text-red-700 dark:text-red-300" title={answering.trouble || look.detail}>
+            {answering.trouble || look.detail || "failing"}
+          </span>
+          <button type="button" className="link shrink-0" onClick={() => onOpen(answering.id, "logs")}>
+            Logs
+          </button>
         </div>
       )}
-      {kind === "list" && (
-        <div className="flex flex-col gap-1 rounded-lg bg-muted p-1">
-          <label className="flex h-8 items-center gap-2 rounded-md bg-background px-2 text-muted-foreground focus-within:ring-2 focus-within:ring-ring/50">
-            <Search className="size-3.5" aria-hidden="true" />
-            <input
-              aria-label="Find a backend"
-              placeholder={`Find among ${backends.length} backends`}
-              value={q}
-              onChange={(e) => setQ(e.target.value)}
-              className="min-w-0 grow bg-transparent text-xs text-foreground outline-none placeholder:text-muted-foreground"
-            />
-          </label>
-          <div role="radiogroup" aria-label="Backend for this tab" className="flex max-h-[168px] flex-col overflow-y-auto">
-            {filterBackends(backends, q).map((b) => item(b, true))}
-          </div>
+      {kind !== "none" && on && (
+        <div className="flex flex-col gap-1.5">
+          <span className="text-xs text-subtle">Backend for this tab</span>
+          {kind === "segmented" ? (
+            <div
+              role="radiogroup"
+              aria-label="Backend for this tab"
+              className="well grid"
+              style={{ gridTemplateColumns: `repeat(${backends.length}, minmax(0, 1fr))` }}
+            >
+              {backends.map((b) => (
+                <button
+                  key={b.id}
+                  type="button"
+                  role="radio"
+                  aria-checked={b.on}
+                  disabled={busy}
+                  title={b.id}
+                  onClick={() => !b.on && onPick(b)}
+                  onMouseEnter={() => setHover(b)}
+                  onMouseLeave={() => setHover(null)}
+                  onFocus={() => setHover(b)}
+                  onBlur={() => setHover(null)}
+                  className="seg min-w-0 justify-center gap-1.5 px-2 disabled:opacity-60"
+                >
+                  <StateDot kind={b.look.kind} className="size-[7px]" />
+                  <span className="truncate">{name(b)}</span>
+                </button>
+              ))}
+            </div>
+          ) : (
+            <DropdownMenu>
+              <DropdownMenuTrigger asChild>
+                <button type="button" aria-label="Backend for this tab" disabled={busy} className="btn h-9 w-full justify-start disabled:opacity-60">
+                  <StateDot kind={on.look.kind} className="size-[7px]" />
+                  <span className="truncate">{on.own ? `${slugOf(on.id)} (its own)` : on.label}</span>
+                  <span className="ml-auto shrink-0 text-xs text-muted-foreground">{backends.length - 1} others</span>
+                  <ChevronDown className="size-4 shrink-0 text-muted-foreground" />
+                </button>
+              </DropdownMenuTrigger>
+              <DropdownMenuContent
+                align="start"
+                collisionPadding={8}
+                className="max-h-[var(--radix-dropdown-menu-content-available-height)] w-[var(--radix-dropdown-menu-trigger-width)] overflow-y-auto"
+              >
+                {backends.map((b) => (
+                  <DropdownMenuItem key={b.id} title={b.id} onSelect={() => !b.on && onPick(b)} onFocus={() => setHover(b)} onBlur={() => setHover(null)}>
+                    <StateDot kind={b.look.kind} className="size-[7px]" />
+                    <span className={cn("truncate", b.on && "font-medium")}>{b.own ? `${slugOf(b.id)} (its own)` : b.label}</span>
+                    {b.look.kind !== "running" && <span className="ml-auto shrink-0 text-xs text-muted-foreground">{b.look.word}</span>}
+                  </DropdownMenuItem>
+                ))}
+              </DropdownMenuContent>
+            </DropdownMenu>
+          )}
+          {shown && (
+            <span aria-live="polite" className="text-xs text-muted-foreground">
+              {backendNote(shown, slugOf(info.id), wakeSeconds(shown.id))}
+            </span>
+          )}
         </div>
       )}
-      {kind !== "none" && shown && (
-        <div aria-live="polite" className={cn("text-xs", shown.own ? "text-muted-foreground" : "text-violet-800 dark:text-violet-300")}>
-          {backendNote(shown, slugOf(info.id), wakeSeconds(shown.id))}
-        </div>
-      )}
-      {kind === "none" && <div className="text-xs text-muted-foreground">No other preview of {info.project} to switch to.</div>}
       {stale && active && (
         <div className="text-xs text-red-700 dark:text-red-300">
           {`This tab sends ${active.name}: ${active.value}, but that rule is gone. `}
-          <button className="font-semibold underline" onClick={onClearStale}>
+          <button type="button" className="font-semibold underline" onClick={onClearStale}>
             Stop sending it
           </button>
         </div>
