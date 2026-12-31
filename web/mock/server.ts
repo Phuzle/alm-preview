@@ -362,6 +362,18 @@ const browsers = [
 let pending = 0
 
 const progressLines: Record<string, string[]> = {
+  share: [
+    "docker compose -p pv-{p} up",
+    "Container pv-{p}-keycloak-1  Recreate",
+    "Container pv-{p}-api-1  Recreate",
+    "running on_attach of keycloak on sso/main…",
+  ],
+  unshare: [
+    "running on_detach of keycloak on sso/main…",
+    "docker compose -p pv-{p} up",
+    "Container pv-{p}-keycloak-1  Recreate",
+    "Container pv-{p}-api-1  Recreate",
+  ],
   wake: [
     "Container pv-{p}-db-1  Starting",
     "Container pv-{p}-api-1  Starting",
@@ -1049,6 +1061,48 @@ async function handle(req: IncomingMessage, res: ServerResponse): Promise<boolea
         return { message: `removed ${p.id}` }
       })
       return (json(res, 202, { action: id }), true)
+    }
+    // Use a shared service, or run its own (T-23): an up, so it runs a while.
+    const sw = rest ? /^services\/([^/]+)\/(share|unshare)$/.exec(rest) : null
+    if (method === "POST" && sw) {
+      const svc = decodeURIComponent(sw[1])
+      const busy = acts.find((a) => a.target === p.id && a.outcome === "running")
+      if (busy) return (json(res, 409, { error: `${p.id} is busy: ${busy.kind} is running`, activity: busy.id }), true)
+      const using = shares.find((sh) => sh.users.some((u) => u.id === p.id && u.service === svc))
+      let title: string
+      let done: () => string
+      if (sw[2] === "share") {
+        const b = JSON.parse((await readBody(req)) || "{}") as { provider?: string; service?: string }
+        if (!b.provider) return (json(res, 400, { error: "provider is required: the preview whose service to use (PROJECT/SLUG)" }), true)
+        const psvc = b.service || svc
+        const to = shares.find((sh) => sh.provider === b.provider && sh.service === psvc)
+        if (b.provider === p.id) return (json(res, 409, { error: "a preview can't use its own service" }), true)
+        if (!to) return (json(res, 409, { error: `${b.provider}'s ${psvc} isn't shareable` }), true)
+        if (to === using) return (json(res, 409, { error: `${p.id} already uses ${b.provider}'s ${psvc}` }), true)
+        title = `Use ${b.provider}'s ${psvc} in ${p.id}`
+        done = () => {
+          if (using) using.users = using.users.filter((u) => !(u.id === p.id && u.service === svc))
+          to.users.push({ id: p.id, service: svc, stub: "forwarder" })
+          return `${p.id} now uses ${b.provider}'s ${psvc}`
+        }
+      } else {
+        if (!using) return (json(res, 409, { error: `${p.id} doesn't use a shared ${svc}` }), true)
+        title = `Run its own ${svc} in ${p.id}`
+        done = () => {
+          using.users = using.users.filter((u) => !(u.id === p.id && u.service === svc))
+          if (!p.services.some((x) => x.name === svc)) p.services.push({ name: svc, state: "running" })
+          return `${p.id} runs its own ${svc} again`
+        }
+      }
+      const act = titled(
+        startAct(sw[2], p.id, "app", 4, () => {
+          const message = done()
+          stale("previews", ["/api/previews", `/api/previews/${p.id}`, "/api/shared"])
+          return { message }
+        }),
+        title,
+      )
+      return (json(res, 202, { activity: act.id, running: true }), true)
     }
     // One service at a time (T-19).
     const sv = rest ? /^services\/([^/]+)\/([^/]+)$/.exec(rest) : null

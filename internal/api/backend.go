@@ -57,6 +57,16 @@ func (b Envs) DeleteData(ctx context.Context, id string) (string, error) {
 	return msg, err
 }
 
+// ShareService and UnshareService switch a service to a shared one and
+// back (ServiceSharer).
+func (b Envs) ShareService(ctx context.Context, id, service, provider, providerService string) (string, error) {
+	return b.envFor(ctx).ShareService(ctx, id, service, provider, providerService)
+}
+
+func (b Envs) UnshareService(ctx context.Context, id, service string) (string, error) {
+	return b.envFor(ctx).UnshareService(ctx, id, service)
+}
+
 // DataAge is how old the cached Docker data is (Refresher).
 func (b Envs) DataAge() time.Duration {
 	if b.Cache == nil {
