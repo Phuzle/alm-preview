@@ -1143,6 +1143,16 @@ function doctorReport(fresh: boolean) {
       previews: [{ id: "shop/legacy-cart", detail: "Bind for 0.0.0.0:5432 failed: port is already allocated", link: "/p/shop/legacy-cart/logs" }],
     },
     {
+      // T-20 (round 3 mockup): containers of a service no longer in the
+      // compose files, or now taken from a shared one.
+      cause: "leftover",
+      title: "Leftover containers",
+      status: "warn",
+      why: "Containers of services that are no longer in its compose files, or that it now takes from a shared preview. Nothing uses them.",
+      fix: "Remove them; their volumes stay",
+      previews: [{ id: "shop/main", detail: "2 containers: worker, cron · exited 3 d ago" }],
+    },
+    {
       cause: "folder-gone",
       title: "Folder or branch gone",
       status: "warn",

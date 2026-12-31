@@ -21,13 +21,17 @@ const ActivityPage = lazy(() => import("@/pages/activity"))
 const DataPage = lazy(() => import("@/pages/data"))
 const StorePage = lazy(() => import("@/pages/store"))
 const DoctorPage = lazy(() => import("@/pages/doctor"))
+const OverviewPage = lazy(() => import("@/pages/overview"))
 const SettingsPage = lazy(() => import("@/pages/settings"))
 // The shared parts with sample data, for whoever builds a page (dev only).
 const PartsPage = import.meta.env.DEV ? lazy(() => import("@/pages/parts")) : null
+// T-15 mockup: the extension popup at its real size, outside the frame.
+const PopupMockup = lazy(() => import("@/pages/popup-mockup"))
 const NotFoundPage = lazy(() => import("@/pages/placeholders").then((m) => ({ default: m.NotFoundPage })))
 
 const titles: Record<string, string> = {
   previews: "Previews",
+  overview: "Overview",
   shared: "Shared",
   routing: "Routing",
   data: "Data",
@@ -63,6 +67,8 @@ function Page() {
       return <PreviewPage project={route.project} slug={route.slug} tab={route.tab} />
     case "remove":
       return <RemovePage project={route.project} slug={route.slug} />
+    case "overview":
+      return <OverviewPage />
     case "shared":
       return <SharedPage />
     case "sharedService":
@@ -94,10 +100,17 @@ export default function App() {
     }
   }, [])
   const signedIn = !!session.data?.signed_in
+  const { pathname } = useRouter()
   let body
   if (session.isPending) body = null
   else if (session.isError && session.error.status === 401) body = <SignInPage />
   else if (session.isError && !session.data) body = <SignInPage apiGone={session.error.message} />
+  else if (pathname === "/__popup")
+    body = (
+      <Suspense fallback={null}>
+        <PopupMockup />
+      </Suspense>
+    )
   else
     body = (
       <Shell>
