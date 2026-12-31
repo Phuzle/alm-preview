@@ -295,6 +295,39 @@ func TestIntegration(t *testing.T) {
 		t.Fatalf("after down: %+v", rows)
 	}
 
+	// Deleting data from the Data page (T-21): never a running preview's
+	// volume; a down one's, yes; one nobody owns once no container mounts it.
+	// Only volumes and a container this test makes.
+	env := &preview.Env{Home: home}
+	ctx := context.Background()
+	if _, err := env.DeleteData(ctx, preview.VolumeID("pv-"+project+"-main_hits")); !errors.Is(err, preview.ErrRefused) || !strings.Contains(err.Error(), "running") {
+		t.Fatalf("delete a running preview's volume: %v", err)
+	}
+	if msg, err := env.DeleteData(ctx, preview.VolumeID("pv-"+project+"-feat_hits")); err != nil || !strings.Contains(msg, featID) {
+		t.Fatalf("delete a down preview's volume: %v %q", err, msg)
+	}
+	orphan, user := "pv-"+project+"-gone_data", "pv-"+project+"-gone-db-1"
+	t.Cleanup(func() {
+		exec.Command("docker", "rm", user).Run()
+		exec.Command("docker", "volume", "rm", orphan).Run()
+	})
+	if out, err := exec.Command("docker", "volume", "create", "--label", "com.docker.compose.project=pv-"+project+"-gone", orphan).CombinedOutput(); err != nil {
+		t.Fatalf("volume create: %v %s", err, out)
+	}
+	if out, err := exec.Command("docker", "create", "--name", user, "-v", orphan+":/data", "nginx:alpine").CombinedOutput(); err != nil {
+		t.Fatalf("container create: %v %s", err, out)
+	}
+	if _, err := env.DeleteData(ctx, preview.VolumeID(orphan)); !errors.Is(err, preview.ErrRefused) || !strings.Contains(err.Error(), "mounted by "+user) {
+		t.Fatalf("delete a mounted volume: %v", err)
+	}
+	exec.Command("docker", "rm", user).Run()
+	if msg, err := env.DeleteData(ctx, preview.VolumeID(orphan)); err != nil || msg != "deleted volume "+orphan {
+		t.Fatalf("delete an orphan: %v %q", err, msg)
+	}
+	if err := exec.Command("docker", "volume", "inspect", orphan).Run(); err == nil {
+		t.Fatal("the orphan is still there")
+	}
+
 	// The worktree goes away; gc finds it and deletes in two MCP steps.
 	gitCmd(t, repo, "worktree", "remove", "--force", feat)
 	gitCmd(t, repo, "branch", "-D", "feat")

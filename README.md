@@ -492,6 +492,15 @@ so the service reads it in the background at most every five minutes and
 after an action; until the first read the page shows no sizes. Shared
 services' databases have no size.
 
+A volume nobody owns, or one of a preview that is stopped or removed with its
+data kept, can be deleted there (on its row or its page), and from Doctor's
+"Data nobody owns". The confirm names each volume and its size and says it
+can't be undone. A running or sleeping preview's volume can't be (the button
+says why), nor one a container still mounts, nor one no preview made: the
+API (`DELETE /api/data/{id}`) refuses those with the reason. Areas inside a
+shared service aren't deleted from here; their page shows whose they are and
+the statement to drop them in that service.
+
 Doctor (`/doctor`) shows this Mac's checks (Docker, Compose, alm's proxy and
 certificate, as `alm pv doctor` makes them) and what needs a look across
 every preview, grouped by cause, each with its fix and the previews it

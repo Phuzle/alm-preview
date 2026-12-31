@@ -408,6 +408,32 @@ func RemoveContainer(ctx context.Context, name string) error {
 	return err
 }
 
+// VolumeProject is the compose project that made the volume name ("" for
+// none), and whether Docker has it at all.
+func VolumeProject(ctx context.Context, name string) (string, bool) {
+	out, err := run(ctx, "volume", "inspect", "--format", `{{index .Labels "com.docker.compose.project"}}`, name)
+	if err != nil {
+		return "", false
+	}
+	return strings.TrimSpace(out), true
+}
+
+// VolumeUsers lists the containers, running or not, that mount the volume
+// name: "NAME (STATE)".
+func VolumeUsers(ctx context.Context, name string) ([]string, error) {
+	out, err := run(ctx, "ps", "-a", "--filter", "volume="+name, "--format", "{{.Names}} ({{.State}})")
+	if err != nil {
+		return nil, err
+	}
+	var users []string
+	for _, l := range strings.Split(strings.TrimSpace(out), "\n") {
+		if l = strings.TrimSpace(l); l != "" {
+			users = append(users, l)
+		}
+	}
+	return users, nil
+}
+
 // RemoveImage removes an image by reference.
 func RemoveImage(ctx context.Context, ref string) error {
 	_, err := run(ctx, "image", "rm", ref)

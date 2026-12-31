@@ -1,8 +1,9 @@
 // The dashboard's shared parts (docs/ui-conventions.md): page header, facts,
 // sections, state and ref pills, icon buttons. Pages build from these.
 
-import { Link2 } from "lucide-react"
+import { Copy, Link2 } from "lucide-react"
 import type { ComponentProps, ReactNode } from "react"
+import { toast } from "sonner"
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip"
 import { middle } from "@/lib/text"
 import { pillFor, type Tone } from "@/lib/pill"
@@ -217,6 +218,25 @@ export function Address({ url, network, block }: { url?: string; network?: strin
           {network}
         </span>
       )}
+    </span>
+  )
+}
+
+/** A command to copy, in a chip with a Copy button. */
+export function CopyCommand({ command }: { command: string }) {
+  return (
+    <span className="inline-flex max-w-full min-w-0 items-center gap-1 rounded-lg bg-foreground/5 py-0.5 pr-0.5 pl-2.5 font-mono text-[12.5px]">
+      <span className="truncate">{command}</span>
+      <IconButton
+        label={`Copy ${command}`}
+        className="size-7 shrink-0"
+        onClick={() => {
+          void navigator.clipboard?.writeText(command)
+          toast.success("Copied")
+        }}
+      >
+        <Copy />
+      </IconButton>
     </span>
   )
 }

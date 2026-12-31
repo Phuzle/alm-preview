@@ -1,9 +1,11 @@
 import { Search } from "lucide-react"
 import { DataTable, RowHead, RowLink, RowTrouble, Td, Th, Tr } from "@/components/app/data-table"
+import { DeleteData } from "@/components/app/delete-data"
 import { PageHeader, Panel, Pill, RefPill, Tag } from "@/components/app/parts"
 import { Link } from "@/components/app/router"
 import { Skeleton } from "@/components/ui/skeleton"
 import { pagePath } from "@/lib/api"
+import type { Snapshot } from "@/lib/api-types"
 import { since } from "@/lib/preview-page"
 import { useApi } from "@/lib/query"
 import { useRouter } from "@/lib/router-context"
@@ -11,12 +13,14 @@ import { sharedServicePath } from "@/lib/shared"
 import {
   byOwner,
   byPlace,
+  deleteBlock,
   kindOf,
   narrowStores,
   orphan,
   orphanWhy,
   removalWord,
   sizeText,
+  statesOf,
   storePath,
   totals,
   type Store,
@@ -38,6 +42,7 @@ export default function DataPage() {
   const stores = narrowStores(all, q)
   const t = totals(all)
   const groups = view === "owner" ? byOwner(stores) : byPlace(stores)
+  const states = statesOf(useApi<Snapshot>("/api/previews").data?.previews ?? undefined)
 
   return (
     <>
@@ -101,7 +106,7 @@ export default function DataPage() {
           )}
         </Panel>
       ) : (
-        groups.map((g) => <Group key={g.key} g={g} view={view} />)
+        groups.map((g) => <Group key={g.key} g={g} view={view} states={states} />)
       )}
     </>
   )
@@ -134,7 +139,7 @@ function GroupTitle({ g, view }: { g: StoreGroup; view: View }) {
   return <span>{g.title}</span>
 }
 
-function Group({ g, view }: { g: StoreGroup; view: View }) {
+function Group({ g, view, states }: { g: StoreGroup; view: View; states?: Record<string, string> }) {
   const nobody = view === "owner" && !g.key
   return (
     <section aria-label={g.title} className="flex flex-col gap-3.5">
@@ -149,18 +154,21 @@ function Group({ g, view }: { g: StoreGroup; view: View }) {
       <DataTable label={g.title} minWidth={720}>
         <thead>
           <tr>
-            <Th width="30%">Store</Th>
+            <Th width="27%">Store</Th>
             {view === "owner" && <Th width="18%">Kind</Th>}
             <Th width="22%">{view === "owner" ? "Lives in" : "Belongs to"}</Th>
             <Th width="12%" align="right">
               Size
             </Th>
             <Th width="18%">Remove with data</Th>
+            <Th width="56px">
+              <span className="sr-only">Delete</span>
+            </Th>
           </tr>
         </thead>
         <tbody>
           {g.stores.map((s) => (
-            <Row key={s.id} s={s} view={view} />
+            <Row key={s.id} s={s} view={view} states={states} />
           ))}
         </tbody>
       </DataTable>
@@ -168,7 +176,7 @@ function Group({ g, view }: { g: StoreGroup; view: View }) {
   )
 }
 
-function Row({ s, view }: { s: Store; view: View }) {
+function Row({ s, view, states }: { s: Store; view: View; states?: Record<string, string> }) {
   return (
     <Tr to={storePath(s.id)}>
       <RowHead>
@@ -214,6 +222,7 @@ function Row({ s, view }: { s: Store; view: View }) {
         {removalWord(s)}
         {s.purge && <span className="block truncate font-mono text-xs text-muted-foreground">{s.purge}</span>}
       </Td>
+      <Td align="right">{s.kind === "volume" && <DeleteData stores={[s]} blocked={deleteBlock(s, s.owner ? states?.[s.owner] : undefined)} />}</Td>
     </Tr>
   )
 }

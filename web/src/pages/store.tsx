@@ -1,19 +1,24 @@
 import { Copy } from "lucide-react"
 import { toast } from "sonner"
 import { DataTable, RowHead, Td, Th } from "@/components/app/data-table"
-import { Facts, IconButton, PageHeader, Panel, Pill, Section, Tag, type Fact } from "@/components/app/parts"
+import { DeleteData } from "@/components/app/delete-data"
+import { CopyCommand, Facts, IconButton, PageHeader, Panel, Pill, Section, Tag, type Fact } from "@/components/app/parts"
 import { Link } from "@/components/app/router"
 import { Skeleton } from "@/components/ui/skeleton"
 import { pagePath } from "@/lib/api"
+import type { Snapshot } from "@/lib/api-types"
 import { since } from "@/lib/preview-page"
 import { useApi } from "@/lib/query"
+import { useRouter } from "@/lib/router-context"
 import { sharedServicePath } from "@/lib/shared"
-import { kindOf, orphan, orphanWhy, sizeText, storePath, type Store, type StoreList } from "@/lib/stores"
+import { deleteBlock, dropCommand, kindOf, statesOf, orphan, orphanWhy, sizeText, storePath, type Store, type StoreList } from "@/lib/stores"
 
 /** One store: who it belongs to, where it lives, and what removing its
  * preview with data does to it. */
 export default function StorePage({ id }: { id: string }) {
   const list = useApi<StoreList>("/api/data")
+  const states = statesOf(useApi<Snapshot>("/api/previews").data?.previews ?? undefined)
+  const { navigate } = useRouter()
   const all = list.data?.stores ?? []
   const s = all.find((x) => x.id === id)
   const crumbs = [{ label: "Data", to: "/data" }]
@@ -71,15 +76,20 @@ export default function StorePage({ id }: { id: string }) {
         title={<span className="font-mono text-[24px]">{s.name}</span>}
         pill={orphan(s) ? <Pill tone="warn">Nobody's</Pill> : undefined}
         actions={
-          <IconButton
-            label="Copy its name"
-            onClick={() => {
-              void navigator.clipboard?.writeText(s.name)
-              toast.success("Copied")
-            }}
-          >
-            <Copy />
-          </IconButton>
+          <>
+            <IconButton
+              label="Copy its name"
+              onClick={() => {
+                void navigator.clipboard?.writeText(s.name)
+                toast.success("Copied")
+              }}
+            >
+              <Copy />
+            </IconButton>
+            {s.kind === "volume" && (
+              <DeleteData stores={[s]} look="button" blocked={deleteBlock(s, s.owner ? states?.[s.owner] : undefined)} onDeleted={() => navigate("/data")} />
+            )}
+          </>
         }
       />
       <Facts facts={facts} />
@@ -88,6 +98,7 @@ export default function StorePage({ id }: { id: string }) {
           <Removal s={s} />
         </Panel>
       </Section>
+      {s.kind !== "volume" && <DropIt s={s} />}
       {siblings.length > 0 && (
         <Section title={`Also ${s.owner}'s`} count={siblings.length}>
           <DataTable label={`Also ${s.owner}'s`} size="sm" minWidth={560}>
@@ -128,10 +139,7 @@ function Removal({ s }: { s: Store }) {
     case "none":
       return (
         <p className="m-0">
-          Nothing will remove it: the preview that made it is gone.{" "}
-          <span className="text-muted-foreground">
-            Delete it with <code className="font-mono text-[13px]">docker volume rm {s.name}</code> once you're sure.
-          </span>
+          Nothing will remove it: the preview that made it is gone. <span className="text-muted-foreground">Delete it above once you're sure.</span>
         </p>
       )
     case "deleted":
@@ -151,4 +159,27 @@ function Removal({ s }: { s: Store }) {
         </p>
       )
   }
+}
+
+/** An area can't be deleted from here: it lives inside another preview's
+ * service. Say whose it is, where, and what to run there. */
+function DropIt({ s }: { s: Store }) {
+  const cmd = dropCommand(s)
+  return (
+    <Section title="Drop it yourself">
+      <Panel className="flex flex-col gap-2 px-5 py-4 text-sm">
+        <p className="m-0">
+          It lives inside {s.service} on {s.provider}
+          {s.provider_gone ? " (gone)" : ""}, so the dashboard doesn't delete it. {s.owner ? `It's ${s.owner}'s.` : "Nobody owns it."}{" "}
+          {cmd ? `To drop it, run this in ${s.service} on ${s.provider}:` : `Drop it in ${s.service} on ${s.provider}.`}
+        </p>
+        {cmd && (
+          <div>
+            <CopyCommand command={cmd} />
+          </div>
+        )}
+        {s.kind === "redis" && <p className="m-0 text-muted-foreground">This takes the name as a key prefix.</p>}
+      </Panel>
+    </Section>
+  )
 }

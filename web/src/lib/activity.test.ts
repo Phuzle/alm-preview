@@ -104,3 +104,9 @@ test("service actions name the service and its preview", () => {
   expect(action({ kind: "service-stop", outcome: "running", title: "api" })).toBe("Stopping api")
   expect(kindLabel("service-restart")).toBe("One service: restart")
 })
+
+test("data-delete names the volume", () => {
+  expect(words({ kind: "data-delete", target: "pv-shop-old-cart_db", outcome: "ok" })).toBe("Deleted volume pv-shop-old-cart_db")
+  expect(action({ kind: "data-delete", outcome: "failed" })).toBe("Couldn't delete volume")
+  expect(kindLabel("data-delete")).toBe("Delete data")
+})

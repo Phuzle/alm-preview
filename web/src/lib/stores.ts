@@ -130,3 +130,81 @@ export function totals(stores: Store[]): { count: number; size?: number; orphans
   }
   return { count: stores.length, size, orphans, orphanSize }
 }
+
+/** Why the dashboard can't delete it now, or null when it can (T-21).
+ * Volumes only, and only while nothing would miss them: nobody owns it,
+ * or its owner is stopped or removed. ownerState is the owner's state as
+ * the previews list says it; undefined while that list loads. The API
+ * checks again, and also refuses a volume a container mounts. */
+export function deleteBlock(s: Store, ownerState?: string): string | null {
+  if (s.kind !== "volume") return `It's kept inside ${s.service} on ${s.provider}: drop it there`
+  if (!s.owner || s.owner_down) return null
+  if (ownerState === undefined) return `Checking ${s.owner}…`
+  if (ownerState.startsWith("stopped") || ownerState.startsWith("down")) return null
+  if (ownerState.startsWith("sleeping")) return `${s.owner} is asleep and wakes on the next request: stop it first`
+  if (ownerState === "running") return `${s.owner} is running: stop it first`
+  return `${s.owner} isn't stopped (${ownerState}): stop it first`
+}
+
+/** Whose it is, for the delete confirm. */
+function whose(s: Store): string {
+  if (s.owner) return s.owner_down ? `of ${s.owner}, removed with its data kept` : `of ${s.owner}`
+  return s.owner_gone ? `left by ${s.owner_gone}, a removed preview` : "that no preview claims"
+}
+
+/** The delete confirm: names each volume and its size, and says it can't
+ * be undone. */
+export function deleteText(stores: Store[]): { title: string; body: string; button: string } {
+  if (stores.length === 1) {
+    const s = stores[0]
+    const size = s.size !== undefined ? ` (${sizeText(s.size)})` : ""
+    return {
+      title: `Delete volume ${s.name}?`,
+      body: `${s.name}${size}, ${whose(s)}, is deleted from Docker with everything in it. This can't be undone.`,
+      button: "Delete volume",
+    }
+  }
+  const sized = stores.filter((s) => s.size !== undefined)
+  const total = sized.length ? ` (${sizeText(sized.reduce((n, s) => n + (s.size ?? 0), 0))})` : ""
+  return {
+    title: `Delete ${stores.length} volumes?`,
+    body: `These ${stores.length} volumes${total} are deleted from Docker with everything in them. This can't be undone.`,
+    button: `Delete ${stores.length} volumes`,
+  }
+}
+
+/** How to drop an area yourself, inside its service: the statement to
+ * run, or null for a volume. A Redis area's name is taken as a key prefix. */
+export function dropCommand(s: Store): string | null {
+  switch (s.kind) {
+    case "postgres":
+      return `DROP DATABASE "${s.name}";`
+    case "mysql":
+      return `DROP DATABASE \`${s.name}\`;`
+    case "clickhouse":
+      return `DROP DATABASE ${s.name};`
+    case "mongo":
+      return `db.getSiblingDB("${s.name}").dropDatabase()`
+    case "redis":
+      return `redis-cli --scan --pattern '${s.name}*' | xargs redis-cli del`
+    case "vault":
+      return `vault kv metadata delete ${s.name}`
+    default:
+      return null
+  }
+}
+
+/** The previews' states by ID, for deleteBlock. */
+export function statesOf(rows: { id: string; state: string }[] | undefined): Record<string, string> | undefined {
+  if (!rows) return undefined
+  return Object.fromEntries(rows.map((r) => [r.id, r.state]))
+}
+
+/** The volumes nobody owns that a Doctor "Data nobody owns" row stands
+ * for: its link is /data?q=PROJECT, PROJECT being the removed preview's
+ * compose project ("" for volumes no preview claims). */
+export function orphansOf(stores: Store[] | null | undefined, link: string | undefined): Store[] {
+  if (!stores || !link?.startsWith("/data?")) return []
+  const from = new URLSearchParams(link.slice("/data?".length)).get("q") ?? ""
+  return stores.filter((s) => s.kind === "volume" && !s.owner && (s.owner_gone ?? "") === from)
+}

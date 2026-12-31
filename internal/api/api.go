@@ -133,6 +133,7 @@ func (s *Server) Handler() http.Handler {
 	m.HandleFunc("POST /api/previews/{project}/{slug}/{action}", s.authed(s.action))
 	m.HandleFunc("POST /api/previews/{project}/{slug}/services/{service}/{action}", s.authed(s.serviceAction))
 	m.HandleFunc("GET /api/data", s.authed(s.stores))
+	m.HandleFunc("DELETE /api/data/{id...}", s.authed(s.deleteData))
 	m.HandleFunc("GET /api/doctor", s.authed(s.doctor))
 	m.HandleFunc("GET /api/routes", s.authed(s.routes))
 	m.HandleFunc("POST /api/routes", s.authed(s.addRoute))

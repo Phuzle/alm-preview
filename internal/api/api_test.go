@@ -55,6 +55,14 @@ func (f *fake) ServiceAction(ctx context.Context, id, service, action string) (s
 	}
 	return id + "'s " + service + " " + action + "ed", nil
 }
+
+func (f *fake) DeleteData(ctx context.Context, id string) (string, error) {
+	f.log("delete " + id)
+	if id != "volume:pv-old-thing_data" {
+		return "", fmt.Errorf("%w: %s is running: stop it first", preview.ErrRefused, id)
+	}
+	return "deleted volume pv-old-thing_data", nil
+}
 func (f *fake) Hosts() ([]preview.HostInfo, error) {
 	return []preview.HostInfo{{Host: "a.hello.localhost", ID: "hello/a", Service: "web"}}, nil
 }
@@ -340,6 +348,29 @@ func TestServiceActions(t *testing.T) {
 		t.Fatalf("unknown action: %d", st)
 	}
 	if st, _ := do(t, ts, req{method: "POST", path: "/api/previews/hello/a/services/db/stop", origin: ext}); st != 401 {
+		t.Fatalf("without a token: %d", st)
+	}
+}
+
+func TestDeleteData(t *testing.T) {
+	s, f, ts := setup(t)
+	tok := pair(t, s, ts)
+	st, m := do(t, ts, req{method: "DELETE", path: "/api/data/volume:pv-old-thing_data", origin: ext, token: tok})
+	if st != 200 || m["message"] != "deleted volume pv-old-thing_data" || !slices.Contains(f.calls, "delete volume:pv-old-thing_data") {
+		t.Fatalf("delete: %d %v %v", st, m, f.calls)
+	}
+	act, _ := m["activity"].(string)
+	if _, a := do(t, ts, req{path: "/api/activity/" + act, origin: ext, token: tok}); a["kind"] != KindDataDelete || a["target"] != "pv-old-thing_data" {
+		t.Fatalf("activity: %v", a)
+	}
+	if st, m := do(t, ts, req{method: "DELETE", path: "/api/data/volume:pv-shop-main_pg", origin: ext, token: tok}); st != 409 || !strings.Contains(fmt.Sprint(m["error"]), "stop it first") {
+		t.Fatalf("a running owner's: %d %v", st, m)
+	}
+	// An area's ID holds the provider's slash: it reaches the handler (and is refused there).
+	if st, _ := do(t, ts, req{method: "DELETE", path: "/api/data/postgres:shop/main:pg:shop_checkout", origin: ext, token: tok}); st != 409 {
+		t.Fatalf("area: %d", st)
+	}
+	if st, _ := do(t, ts, req{method: "DELETE", path: "/api/data/volume:pv-old-thing_data", origin: ext}); st != 401 {
 		t.Fatalf("without a token: %d", st)
 	}
 }

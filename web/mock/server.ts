@@ -972,6 +972,23 @@ async function handle(req: IncomingMessage, res: ServerResponse): Promise<boolea
   }
   if (path === "/api/routes" && method === "GET") return (json(res, 200, routes), true)
   if (path === "/api/data" && method === "GET") return (json(res, 200, storeList()), true)
+  if (path.startsWith("/api/data/") && method === "DELETE") {
+    const id = decodeURIComponent(path.slice("/api/data/".length))
+    const s = storeList().stores.find((x) => x.id === id) as { id: string; name?: string; kind?: string; owner?: string; owner_down?: boolean } | undefined
+    if (!s) return (json(res, 409, { error: `Docker has no volume ${id.replace(/^volume:/, "")}` }), true)
+    if (s.kind !== "volume") return (json(res, 409, { error: `only volumes can be deleted here; ${id} is kept in a shared service: drop it there` }), true)
+    const owner = s.owner ? previews.find((p) => p.id === s.owner) : undefined
+    if (owner && !s.owner_down && owner.state !== "stopped")
+      return (
+        json(res, 409, { error: `${owner.id} ${owner.state === "sleeping" ? "is asleep and wakes on the next request" : "is running"}: stop it first` }),
+        true
+      )
+    await new Promise((r) => setTimeout(r, 500))
+    deletedData.add(id)
+    stale("previews", ["/api/data", "/api/doctor"])
+    const msg = `deleted volume ${s.name}${owner ? ` of ${owner.id}` : ""}`
+    return (json(res, 200, { message: msg, activity: startAct("data-delete", s.name ?? id, "app", 1, () => ({ message: msg })).id }), true)
+  }
   if (path === "/api/doctor" && method === "GET") return (json(res, 200, doctorReport(url.searchParams.get("fresh") === "1")), true)
   if (path === "/api/routes/resolve" && method === "GET") {
     const r = resolve(url.searchParams.get("url") ?? "", url.searchParams.getAll("header"))
@@ -1129,6 +1146,9 @@ function startAction(kind: string, target: string, title: string, ms: number, fn
 const GB = 1_000_000_000
 const MB = 1_000_000
 let sizing = false // /__mock?data=sizing: Docker's volumes not read yet
+// Volumes deleted from the Data page (T-21).
+const deletedData = new Set<string>()
+
 function storeList() {
   const has = (id: string) => previews.some((p) => p.id === id)
   const vol = (name: string, owner: string, size: number, extra: object = {}) => ({
@@ -1165,7 +1185,12 @@ function storeList() {
     vol("pv-docs-site-main_mongo", "docs-site/main", 230 * MB),
     vol("pv-mail-main_mailpit", "mail/main", 9 * MB),
     vol("pv-docs-site-old_data", "docs-site/old", 0, { owner_down: true }), // removed without its data
-    ...(sizing ? [] : [vol("pv-shop-old-cart_db", "", 1.4 * GB, { owner_gone: "pv-shop-old-cart" })]),
+    ...(sizing
+      ? []
+      : [
+          vol("pv-shop-old-cart_db", "", 1.4 * GB, { owner_gone: "pv-shop-old-cart" }),
+          vol("pv-shop-old-cart_cache", "", 220 * MB, { owner_gone: "pv-shop-old-cart" }),
+        ]),
     area("postgres", "shop/main", "pg", "shop_checkout", "shop/checkout", drop),
     area("postgres", "shop/main", "pg", "shop_search_v2", "shop/search-v2", drop),
     area("clickhouse", "shop/main", "events", "events_checkout", "shop/checkout", undefined, { guessed: true }),
@@ -1174,7 +1199,7 @@ function storeList() {
     area("vault", "sso/main", "vault", "secret/shop/search-v2", "shop/search-v2", drop),
   ]
   return {
-    stores: all.filter((s) => !s.owner || s.owner_down || has(s.owner)),
+    stores: all.filter((s) => !deletedData.has(s.id) && (!s.owner || s.owner_down || has(s.owner))),
     ...(sizing ? {} : { sized_at: ago(3 * 60_000) }),
   }
 }
@@ -1219,15 +1244,19 @@ function doctorReport(fresh: boolean) {
         { id: "shop/search-v2", detail: "branch search-v2 is gone" },
       ],
     },
-    {
-      cause: "orphan-data",
-      title: "Data nobody owns",
-      status: "warn",
-      why: "Volumes left by previews that are gone take disk space, and no remove will delete them.",
-      fix: "Look at them on the Data page, then delete what you don't need",
-      action: "data",
-      previews: [{ id: "pv-shop-old-cart", detail: "1 volume · 1.4 GB", link: "/data?q=pv-shop-old-cart", gone: true }],
-    },
+    ...(["volume:pv-shop-old-cart_db", "volume:pv-shop-old-cart_cache"].every((id) => deletedData.has(id))
+      ? []
+      : [
+          {
+            cause: "orphan-data",
+            title: "Data nobody owns",
+            status: "warn",
+            why: "Volumes left by previews that are gone take disk space, and no remove will delete them.",
+            fix: "Delete what you don't need, here or on the Data page",
+            action: "data",
+            previews: [{ id: "pv-shop-old-cart", detail: "2 volumes · 1.6 GB", link: "/data?q=pv-shop-old-cart", gone: true }],
+          },
+        ]),
     {
       cause: "untrusted",
       title: "Manifest changed since it was approved",

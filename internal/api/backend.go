@@ -3,6 +3,7 @@ package api
 import (
 	"bytes"
 	"context"
+	"strings"
 	"time"
 
 	"github.com/phuzle/alm-preview/internal/preview"
@@ -44,6 +45,16 @@ func (b Envs) Invalidate() {
 	if b.Cache != nil {
 		b.Cache.Invalidate()
 	}
+}
+
+// DeleteData deletes a volume (DataDeleter), and drops it from the cached
+// volume list so the Data page doesn't show it until Docker's next read.
+func (b Envs) DeleteData(ctx context.Context, id string) (string, error) {
+	msg, err := b.envFor(ctx).DeleteData(ctx, id)
+	if err == nil && b.Cache != nil {
+		b.Cache.ForgetVolume(strings.TrimPrefix(id, "volume:"))
+	}
+	return msg, err
 }
 
 // DataAge is how old the cached Docker data is (Refresher).
