@@ -1,6 +1,6 @@
 import { expect, test } from "bun:test"
 import type { HookRun } from "./api-types"
-import { batchOf, batchResult, batches, durationText, resultOf, runPath, runsByHook, whenItRuns } from "./hook-runs"
+import { batchOf, batchResult, batches, durationText, rerunTitle, rerunWhy, resultOf, runPath, runsByHook, whenItRuns } from "./hook-runs"
 
 const run = (o: Partial<HookRun>): HookRun => ({ id: "x", hook: "on_attach", started: "2026-12-29T09:00:00.000Z", duration_ms: 100, exit: 0, ...o })
 
@@ -84,4 +84,17 @@ test("batches: a service again, another consumer, or a run without one start a n
   ])
   expect(bs.map((b) => b.runs.map((r) => r.id))).toEqual([["1"], ["2"], ["3"], ["4"], ["5"]])
   expect(batchResult(bs[0])).toEqual(resultOf(bs[0].runs[0]))
+})
+
+test("rerunWhy: on_create and on_attach that failed can run again", () => {
+  expect(rerunWhy({ hook: "on_create", exit: 1 })).toBe("")
+  expect(rerunWhy({ hook: "on_attach", exit: -1, error: "ran out of time after 5m0s" })).toBe("")
+  expect(rerunWhy({ hook: "on_attach", exit: 0 })).toBe("It worked")
+  expect(rerunWhy({ hook: "on_detach", exit: 1 })).toContain("not again from here")
+  expect(rerunWhy({ hook: "on_purge", exit: 2 })).toContain("not again from here")
+})
+
+test("rerunTitle names the hook as the service does", () => {
+  expect(rerunTitle("shop/a", { hook: "on_create" })).toBe("on_create of shop/a")
+  expect(rerunTitle("sso/main", { hook: "on_attach", for: "shop/a", service: "keycloak" })).toBe("on_attach of keycloak for shop/a")
 })

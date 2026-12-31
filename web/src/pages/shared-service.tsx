@@ -1,8 +1,9 @@
-import { ExternalLink, RotateCw, ScrollText } from "lucide-react"
+import { ExternalLink, ScrollText } from "lucide-react"
 import { useState } from "react"
 import { DataTable, RowHead, RowLink, Td, Th, Tr } from "@/components/app/data-table"
-import { Address, Facts, IconButton, PageHeader, Pill, StatePill, type Fact } from "@/components/app/parts"
+import { Address, Facts, PageHeader, Pill, StatePill, type Fact } from "@/components/app/parts"
 import { Link } from "@/components/app/router"
+import { RerunHook } from "@/components/app/rerun-hook"
 import { SharedButtons, SharedConfirm } from "@/components/app/shared-actions"
 import { Skeleton } from "@/components/ui/skeleton"
 import { pagePath } from "@/lib/api"
@@ -153,9 +154,15 @@ export default function SharedServicePage({ provider, service }: { provider: str
                     <HookPill u={u} provider={provider} />
                   </Td>
                   <Td align="right">
-                    <IconButton label="Run the hook again" disabledWhy="Running one preview's hook again isn't in the API yet; Restart runs them all">
-                      <RotateCw />
-                    </IconButton>
+                    {u.hook_error && (
+                      <RerunHook
+                        owner={provider}
+                        runs={u.hook_run ? [u.hook_run] : []}
+                        what={`on_attach for ${u.id}`}
+                        look="icon"
+                        disabledWhy={u.hook_run ? undefined : "Its failed run isn't kept any more: Restart runs it again"}
+                      />
+                    )}
                   </Td>
                 </Tr>
               ))}

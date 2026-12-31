@@ -34,3 +34,9 @@ func (b Envs) CheckGC(ctx context.Context, hash string) error      { return b.en
 func (b Envs) RunGC(ctx context.Context, hash string) (*preview.DownResult, error) {
 	return b.envFor(ctx).RunGC(ctx, hash)
 }
+func (b Envs) CheckRerun(ctx context.Context, id, run string) (string, error) {
+	return b.env().CheckRerun(ctx, id, run)
+}
+func (b Envs) RerunHook(ctx context.Context, id, run string) (string, error) {
+	return b.envFor(ctx).RerunHook(ctx, id, run)
+}

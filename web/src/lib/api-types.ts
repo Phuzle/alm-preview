@@ -377,6 +377,8 @@ export interface Touch {
   link?: string
   command?: string
   gone?: boolean
+  owner?: string
+  reruns?: string[]
   leftovers?: Leftover[]
 }
 

@@ -47,6 +47,10 @@ type Touch struct {
 	Link    string `json:"link,omitempty"`    // a dashboard path to look at
 	Command string `json:"command,omitempty"` // its own command, when it differs per preview
 	Gone    bool   `json:"gone,omitempty"`    // not a preview any more: nothing to link to
+	// Owner and Reruns: on a "hook-failed" row, the preview that keeps the
+	// runs and the IDs of those that can run again from the dashboard.
+	Owner  string   `json:"owner,omitempty"`
+	Reruns []string `json:"reruns,omitempty"`
 	// Leftovers are the containers a "leftovers" row removes.
 	Leftovers []Leftover `json:"leftovers,omitempty"`
 }
@@ -161,7 +165,13 @@ func buildFindings(st *state.State, stores []Store, gone func(*state.Preview) st
 			byKey[k].runs = append(byKey[k].runs, r)
 		}
 		for _, g := range groups {
-			touch("hook-failed", Touch{ID: g.who, Detail: runsLine(p.ID, g.runs), Link: runLink(p.ID, g.runs[0].ID), Gone: st.Previews[g.who] == nil})
+			var again []string
+			for _, r := range g.runs {
+				if rerunnable(st, p, r) == "" {
+					again = append(again, r.ID)
+				}
+			}
+			touch("hook-failed", Touch{ID: g.who, Detail: runsLine(p.ID, g.runs), Link: runLink(p.ID, g.runs[0].ID), Gone: st.Previews[g.who] == nil, Owner: p.ID, Reruns: again})
 		}
 		if p.Status == "failed" {
 			line := firstLine(p.Error)
@@ -231,7 +241,7 @@ func newFinding(cause string) *Finding {
 	case "hook-failed":
 		return &Finding{Cause: cause, Title: "A hook failed", Status: "fail",
 			Why: "A manifest hook failed on its last run, so what it sets up (a database, a redirect URI) may be missing.",
-			Fix: "Fix the hook's cause, then bring the preview up again", Command: "alm pv up"}
+			Fix: "Fix the hook's cause, then run it again", Command: "alm pv up", Action: "rerun"}
 	case "port-taken":
 		return &Finding{Cause: cause, Title: "Port already in use", Status: "fail",
 			Why: "Its last up couldn't bind a host port that something else holds.",

@@ -184,15 +184,18 @@ const usesSentence = (u: { id: string; services: string[] }) => `${u.id} uses ${
 
 // Hook runs (T-10): a shop preview's on_create, and sso/main's on_attach
 // and on_detach for each user of its services, kept on the provider.
+// Hook runs run again from the dashboard (T-28): when.
+const rerunAt = new Map<string, string>()
 const runID = (hook: string, who: string, svc = "") => `${hook}-${who}-${svc}`.replace(/[^a-z0-9-]/gi, "-")
-function hookRuns(p: Pv) {
+type HookRun = { id: string; hook: string; for?: string; service?: string; started: string; duration_ms: number; exit: number; error?: string; output: string }
+function hookRuns(p: Pv): HookRun[] | undefined {
   if (project(p) === "shop") {
     const failed = p.state.startsWith("failed")
     return [
       {
         id: runID("on_create", p.id),
         hook: "on_create",
-        started: ago(86_400_000),
+        started: rerunAt.get(runID("on_create", p.id)) ?? ago(86_400_000),
         duration_ms: failed ? 940 : 3240,
         exit: failed ? 1 : 0,
         error: failed ? "exit status 1" : undefined,
@@ -220,7 +223,9 @@ function hookRuns(p: Pv) {
         service: sh.service,
         // One consumer at a time, a service every second or two, as the
         // service runs them.
-        started: ago((detached ? 3 * 86_400_000 : 5_400_000) + (u.id === "shop/search-v2" ? 120_000 : 0) + (sh.service === "keycloak" ? 1_500 : 0)),
+        started:
+          rerunAt.get(runID("on_attach", u.id, sh.service)) ??
+          ago((detached ? 3 * 86_400_000 : 5_400_000) + (u.id === "shop/search-v2" ? 120_000 : 0) + (sh.service === "keycloak" ? 1_500 : 0)),
         duration_ms: failed ? 2210 : 860,
         exit: failed ? 22 : 0,
         error: failed ? "exit status 22" : undefined,
@@ -1139,6 +1144,25 @@ async function handle(req: IncomingMessage, res: ServerResponse): Promise<boolea
       )
       return (json(res, 202, { activity: act.id, running: true }), true)
     }
+    // Run a failed hook again (T-28): search-v2's on_attach works this
+    // time; legacy-cart's on_create fails again.
+    const rr = /^hook-runs\/([^/]+)\/rerun$/.exec(rest)
+    if (rr && method === "POST") {
+      const run = (hookRuns(p) ?? []).find((r) => r.id === decodeURIComponent(rr[1]))
+      if (!run) return (json(res, 409, { error: `${p.id} has no hook run "${rr[1]}" (it keeps the last 20)` }), true)
+      const what = run.for ? `${run.hook} of ${run.service} for ${run.for}` : `${run.hook} of ${p.id}`
+      if (run.hook !== "on_create" && run.hook !== "on_attach")
+        return (json(res, 409, { error: `${what} can't run again: ${run.hook} runs when a share ends or data is deleted, not again from here` }), true)
+      const id = startAction("hook-rerun", p.id, `Run ${what} again`, 2400, () => {
+        rerunAt.set(run.id, new Date().toISOString())
+        stale("previews", ["/api/previews", `/api/previews/${p.id}`, "/api/shared", "/api/doctor"])
+        if (run.hook === "on_create")
+          return { error: `${run.hook} of ${p.id} failed: exit status 1: psql: error: connection to server at "db" port 5432 failed` }
+        for (const sh of shares) for (const u of sh.users) if (sh.provider === p.id && u.id === run.for && sh.service === run.service) delete u.hook_error
+        return { message: `${what} ran again and worked` }
+      })
+      return (json(res, 202, { action: id }), true)
+    }
     // Approve a changed manifest (T-22): the diff first, then its hash.
     if (rest === "trust" && method === "GET") return (json(res, 200, trustPlan(p.id)), true)
     if (rest === "trust" && method === "POST") {
@@ -1378,6 +1402,8 @@ function doctorReport(fresh: boolean) {
     command?: string
     gone?: boolean
     leftovers?: { container: string; service: string; why: string }[]
+    owner?: string
+    reruns?: string[]
   }
   const leftovers = previews.flatMap((p) => {
     const l = leftoversOf(p)
@@ -1399,9 +1425,33 @@ function doctorReport(fresh: boolean) {
       title: "A hook failed",
       status: "fail",
       why: "A manifest hook failed on its last run, so what it sets up (a database, a redirect URI) may be missing.",
-      fix: "Fix the hook's cause, then bring the preview up again",
+      fix: "Fix the hook's cause, then run it again",
       command: "alm pv up",
-      previews: [{ id: "shop/checkout", detail: "on_attach of keycloak on sso/main: exit 22 (401 Unauthorized)", link: "/p/sso/main/hooks" }],
+      action: "rerun",
+      previews: [
+        ...(shares.some((sh) => sh.users.some((u) => u.id === "shop/search-v2" && u.hook_error))
+          ? [
+              {
+                id: "shop/search-v2",
+                detail: "on_attach of keycloak on sso/main: exit 22 (401 Unauthorized)",
+                link: `/p/sso/main/hooks?run=${runID("on_attach", "shop/search-v2", "keycloak")}`,
+                owner: "sso/main",
+                reruns: [runID("on_attach", "shop/search-v2", "keycloak")],
+              },
+            ]
+          : []),
+        ...(previews.some((p) => p.id === "shop/legacy-cart")
+          ? [
+              {
+                id: "shop/legacy-cart",
+                detail: "on_create: exit 1 (psql: connection refused)",
+                link: `/p/shop/legacy-cart/hooks?run=${runID("on_create", "shop/legacy-cart")}`,
+                owner: "shop/legacy-cart",
+                reruns: [runID("on_create", "shop/legacy-cart")],
+              },
+            ]
+          : []),
+      ],
     },
     {
       cause: "port-taken",

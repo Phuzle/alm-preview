@@ -45,8 +45,17 @@ export function shortTarget(target: string): string {
   return i >= 0 ? target.slice(i + 1) : target
 }
 
+/** A hook run again (T-28) names itself: its title is "Run on_create of
+ * shop/a again". */
+function rerunWords(a: Pick<Activity, "outcome" | "title">): string {
+  const what = (a.title ?? "a hook").replace(/^Run (.*) again$/, "$1")
+  if (a.outcome === "running") return `Running ${what} again…`
+  return a.outcome === "failed" ? `${what} failed again` : `Ran ${what} again`
+}
+
 /** "Waking payments…", "Woke shop/payments", "Couldn't wake shop/payments". */
 export function describe(a: Pick<Activity, "kind" | "target" | "outcome" | "title">, short = false): string {
+  if (a.kind === "hook-rerun") return rerunWords(a)
   const known = verbs[a.kind]
   // A kind this app has no words for: the caller's own title, if it gave one.
   if (!known && a.title) return a.outcome === "running" ? `${a.title}…` : a.outcome === "failed" ? `Failed: ${a.title}` : a.title
@@ -110,6 +119,7 @@ export const activityPath = (id: string) => `/activity?a=${encodeURIComponent(id
 /** The entry's verb alone, for the table's What column: "Waking", "Woke",
  * "Couldn't wake". */
 export function action(a: Pick<Activity, "kind" | "outcome" | "title">): string {
+  if (a.kind === "hook-rerun") return rerunWords(a).replace(/…$/, "")
   const known = verbs[a.kind]
   if (!known) return a.title || a.kind
   const v = a.outcome === "running" ? known[0] : a.outcome === "failed" ? known[2] : known[1]
@@ -126,6 +136,7 @@ export function kindLabel(kind: string): string {
   if (kind === "leftovers-remove") return "Remove leftovers"
   if (kind === "trust") return "Approve manifest"
   if (kind === "gc") return "Remove gone previews"
+  if (kind === "hook-rerun") return "Run a hook again"
   const shared = kind.startsWith("shared-") ? kind.slice(7) : kind === "shared" ? "change" : ""
   const word = shared || kind
   const label = word === "use" ? "Switch" : word.charAt(0).toUpperCase() + word.slice(1)
