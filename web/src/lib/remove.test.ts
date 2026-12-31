@@ -1,6 +1,6 @@
 import { expect, test } from "bun:test"
 import type { RemovePlan } from "./api-types"
-import { buttonLabel, countData, formatBytes, groups, keptLine } from "./remove"
+import { buttonLabel, countData, formatBytes, groups, keptLine, sizeOf } from "./remove"
 
 const base: RemovePlan = {
   id: "shop/a",
@@ -71,4 +71,10 @@ test("count data", () => {
       { kind: "container", name: "c" },
     ]),
   ).toBe("2 volumes and 1 image")
+})
+
+test("sizeOf: one format, from bytes when known", () => {
+  expect(sizeOf({ size: "2.283GB", bytes: 2283000000 })).toBe("2.3 GB")
+  expect(sizeOf({ size: "32.88kB" })).toBe("32.88kB")
+  expect(sizeOf(undefined)).toBe("")
 })
