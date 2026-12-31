@@ -20,7 +20,7 @@ import { ApiError, apiSend, previewPath } from "@/lib/api"
 import { leftoverText, type LeftoverItem } from "@/lib/leftovers"
 import { queryClient } from "@/lib/query"
 
-export function RemoveLeftovers({ id, items, look = "link" }: { id: string; items: LeftoverItem[]; look?: "link" | "small" }) {
+export function RemoveLeftovers({ id, items, look = "link", label }: { id: string; items: LeftoverItem[]; look?: "link" | "small"; label?: string }) {
   const [asking, setAsking] = useState(false)
   const [busy, setBusy] = useState(false)
   const c = leftoverText(id, items)
@@ -54,7 +54,7 @@ export function RemoveLeftovers({ id, items, look = "link" }: { id: string; item
         </button>
       ) : (
         <button type="button" className="btn h-8 px-3 text-[13px]" onClick={() => setAsking(true)}>
-          <Trash2 className="size-4" /> Remove…
+          <Trash2 className="size-4" /> {label ?? "Remove…"}
         </button>
       )}
       <AlertDialog open={asking} onOpenChange={setAsking}>

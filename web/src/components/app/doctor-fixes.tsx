@@ -30,7 +30,7 @@ const busyLine = (what: string) => (
 )
 
 /** Approve a preview's changed manifest, after its diff. */
-export function ApproveManifest({ id }: { id: string }) {
+export function ApproveManifest({ id, label = "Approve…" }: { id: string; label?: string }) {
   const [open, setOpen] = useState(false)
   const [plan, setPlan] = useState<TrustPlan | null>(null)
   const [err, setErr] = useState("")
@@ -65,7 +65,7 @@ export function ApproveManifest({ id }: { id: string }) {
   return (
     <>
       <button type="button" className="btn h-8 px-3 text-[13px]" onClick={() => void show()}>
-        <ShieldCheck className="size-4" /> Approve…
+        <ShieldCheck className="size-4" /> {label}
       </button>
       <AlertDialog open={open} onOpenChange={setOpen}>
         <AlertDialogContent className="sm:max-w-[640px]">

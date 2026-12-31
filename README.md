@@ -509,6 +509,16 @@ API (`DELETE /api/data/{id}`) refuses those with the reason. Areas inside a
 shared service aren't deleted from here; their page shows whose they are and
 the statement to drop them in that service.
 
+Overview (`/overview`, first in the top bar) answers whether anything needs
+you: a card per object that does (a preview, data a removed preview left, a
+tool on this Mac), worst first, each with its fix as a button: Restart, Start
+again, Run hook again, Review and approve…, Remove…, Delete 1.6 GB…, Remove 2
+containers…, with the same confirms as on Doctor. A preview with two
+findings shows once, with "+1 on Doctor". Under it, a line per project (its
+previews' states, the shared services it provides, its memory) and the last
+few actions. Its count is the one the top bar's Doctor dot, Doctor's header
+and the extension's badge show.
+
 Doctor (`/doctor`) shows this Mac's checks (Docker, Compose, alm's proxy and
 certificate, as `alm pv doctor` makes them) and what needs a look across
 every preview, grouped by cause, each with its fix and the previews it
@@ -519,7 +529,7 @@ manifest changed since it was approved. By preview is the other grouping
 Open Data); the others give the command to copy. The service works the
 report out in the background, at most once a minute and after an action;
 Check again waits for a new one. The top bar's Doctor has a dot while
-anything needs a look.
+anything needs a look (anything the Overview lists).
 
 Long actions (start, stop, restart, sleep, wake, use) run in the service, not
 in the request: closing the dashboard or the popup doesn't stop one. Each is

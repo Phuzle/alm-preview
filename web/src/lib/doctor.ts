@@ -37,9 +37,3 @@ export function byPreview(fs: Finding[] | null | undefined): PreviewFindings[] {
   }
   return [...by.values()].sort((a, b) => rankOf(a.status) - rankOf(b.status) || b.items.length - a.items.length || a.id.localeCompare(b.id))
 }
-
-/** How many things need a look: findings plus machine checks that aren't ok. */
-export function troubleCount(r: DoctorReport | undefined): number {
-  if (!r) return 0
-  return (r.findings ?? []).length + (r.machine ?? []).filter((c) => c.status !== "ok").length
-}

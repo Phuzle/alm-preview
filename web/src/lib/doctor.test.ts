@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test"
-import { byCause, byPreview, troubleCount, type Finding } from "./doctor"
+import { byCause, byPreview, type Finding } from "./doctor"
 
 const f = (cause: string, status: "warn" | "fail", ids: string[], gone = false): Finding => ({
   cause,
@@ -26,18 +26,4 @@ test("byPreview: worst first, each with its findings", () => {
     ["pv-old", "warn", 1, true],
   ])
   expect(p[0].items.map((i) => i.touch.detail)).toEqual(["hook on b", "gone on b"])
-})
-
-test("troubleCount counts findings and machine checks that aren't ok", () => {
-  expect(troubleCount(undefined)).toBe(0)
-  expect(
-    troubleCount({
-      checked: "",
-      findings: fs,
-      machine: [
-        { name: "docker", status: "ok", detail: "" },
-        { name: "docker compose", status: "warn", detail: "" },
-      ],
-    }),
-  ).toBe(5)
 })

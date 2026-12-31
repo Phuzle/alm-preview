@@ -25,11 +25,14 @@ export function DeleteData({
   blocked,
   look = "icon",
   onDeleted,
+  text,
 }: {
   stores: Store[]
   blocked?: string | null // why not, when it can't
   look?: "icon" | "button" | "small"
   onDeleted?: () => void
+  /** The button's words, instead of "Delete…". */
+  text?: string
 }) {
   const [asking, setAsking] = useState(false)
   const [busy, setBusy] = useState(false)
@@ -74,7 +77,7 @@ export function DeleteData({
           title={blocked ?? undefined}
           onClick={() => setAsking(true)}
         >
-          <Trash2 className="size-4" /> {stores.length === 1 ? "Delete…" : `Delete ${stores.length}…`}
+          <Trash2 className="size-4" /> {text ?? (stores.length === 1 ? "Delete…" : `Delete ${stores.length}…`)}
         </button>
       )}
       <AlertDialog open={asking} onOpenChange={setAsking}>

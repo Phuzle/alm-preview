@@ -3,7 +3,23 @@
 // menu; under 640 px the sections move to a bottom tab bar. Content is
 // centred, at most 1180 px wide, over a soft indigo halo.
 
-import { Activity, Boxes, Database, Keyboard, Monitor, Moon, MoreHorizontal, Plus, Search, Settings, Share2, Signpost, Stethoscope, Sun } from "lucide-react"
+import {
+  Activity,
+  Boxes,
+  Database,
+  Keyboard,
+  LayoutDashboard,
+  Monitor,
+  Moon,
+  MoreHorizontal,
+  Plus,
+  Search,
+  Settings,
+  Share2,
+  Signpost,
+  Stethoscope,
+  Sun,
+} from "lucide-react"
 import { useEffect, useMemo, useState, type ReactNode } from "react"
 import {
   DropdownMenu,
@@ -17,7 +33,8 @@ import {
 } from "@/components/ui/dropdown-menu"
 import { Kbd } from "@/components/ui/kbd"
 import type { Settings as SettingsT, SharedService, Snapshot } from "@/lib/api-types"
-import { troubleCount, type DoctorReport } from "@/lib/doctor"
+import type { DoctorReport } from "@/lib/doctor"
+import { problemCount } from "@/lib/problems"
 import { jumpItems, type JumpAction, type JumpItem } from "@/lib/jump"
 import { useLive } from "@/lib/live-context"
 import { queryClient, useApi } from "@/lib/query"
@@ -40,6 +57,7 @@ interface SectionLink {
 }
 
 const sections: SectionLink[] = [
+  { key: "overview", to: "/overview", label: "Overview", icon: <LayoutDashboard /> },
   { key: "previews", to: "/", label: "Previews", icon: <Boxes /> },
   { key: "shared", to: "/shared", label: "Shared", icon: <Share2 /> },
   { key: "routing", to: "/routing", label: "Routing", icon: <Signpost /> },
@@ -50,7 +68,8 @@ const sections: SectionLink[] = [
 /** Doctor's dot: it has something to say. */
 function DoctorDot({ section }: { section: string }) {
   const r = useApi<DoctorReport>("/api/doctor")
-  const n = troubleCount(r.data)
+  const list = useApi<Snapshot>("/api/previews")
+  const n = problemCount(list.data, r.data)
   if (section !== "doctor" || n === 0) return null
   return <span aria-label={`${n} to look at`} className="ml-1.5 inline-block size-[7px] rounded-full bg-amber-500 align-middle dark:bg-amber-400" />
 }
@@ -197,7 +216,7 @@ export function Shell({ children }: { children: ReactNode }) {
         <header className="glass sticky top-3 z-40 flex items-center gap-2.5 py-[7px] pr-2 pl-3.5">
           <Link to="/" className="mr-2 flex items-center gap-2.5 font-semibold text-foreground no-underline">
             <Logo className="size-[22px]" />
-            <span className="hidden min-[420px]:inline">alm-preview</span>
+            <span className="hidden whitespace-nowrap min-[420px]:inline sm:hidden lg:inline">alm-preview</span>
           </Link>
           <nav aria-label="Sections" className="well hidden sm:flex">
             {sections.map((s) => (
@@ -215,7 +234,7 @@ export function Shell({ children }: { children: ReactNode }) {
               onClick={() => setDialog("jump")}
               aria-label="Jump to…"
               aria-keyshortcuts={isMac ? "Meta+K" : "Control+K"}
-              className="btn hidden w-[220px] justify-start text-muted-foreground md:inline-flex"
+              className="btn hidden w-[220px] justify-start text-muted-foreground xl:inline-flex"
             >
               <Search aria-hidden="true" className="size-[15px]" />
               Jump to…
@@ -225,13 +244,13 @@ export function Shell({ children }: { children: ReactNode }) {
               type="button"
               onClick={() => setDialog("jump")}
               aria-label="Jump to…"
-              className="inline-flex size-[34px] items-center justify-center rounded-[9px] text-muted-foreground hover:bg-foreground/7 hover:text-foreground md:hidden"
+              className="inline-flex size-[34px] items-center justify-center rounded-[9px] text-muted-foreground hover:bg-foreground/7 hover:text-foreground xl:hidden"
             >
               <Search className="size-4" />
             </button>
-            <button type="button" onClick={() => setDialog("new")} aria-label="New preview" className="btn btn-primary px-2.5 sm:px-4">
+            <button type="button" onClick={() => setDialog("new")} aria-label="New preview" className="btn btn-primary px-2.5 lg:px-4">
               <Plus aria-hidden="true" className="size-[15px]" />
-              <span className="hidden sm:inline">New preview</span>
+              <span className="hidden lg:inline">New preview</span>
             </button>
             <MoreMenu onShortcuts={() => setDialog("help")} />
           </div>

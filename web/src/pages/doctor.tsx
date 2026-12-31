@@ -2,21 +2,19 @@ import { Check, RotateCw } from "lucide-react"
 import { useState } from "react"
 import { toast } from "sonner"
 import { DataTable, RowHead, RowLink, Td, Th, Tr } from "@/components/app/data-table"
-import { DeleteData } from "@/components/app/delete-data"
-import { ApproveManifest, CleanUpGone } from "@/components/app/doctor-fixes"
-import { RerunHook } from "@/components/app/rerun-hook"
-import { RemoveLeftovers } from "@/components/app/leftovers"
+import { CleanUpGone } from "@/components/app/doctor-fixes"
+import { FindingFix, type Act } from "@/components/app/finding-fix"
 import { CopyCommand, IconButton, PageHeader, Panel, Pill, Section } from "@/components/app/parts"
 import { Link } from "@/components/app/router"
 import { Skeleton } from "@/components/ui/skeleton"
 import { apiGet, pagePath } from "@/lib/api"
-import { byCause, byPreview, troubleCount, type Check as MachineCheck, type DoctorReport, type Finding, type Touch } from "@/lib/doctor"
+import { byCause, byPreview, type Check as MachineCheck, type DoctorReport, type Finding, type Touch } from "@/lib/doctor"
+import type { Snapshot } from "@/lib/api-types"
 import type { Tone } from "@/lib/pill"
 import { since } from "@/lib/preview-page"
 import { queryClient, useApi } from "@/lib/query"
-import { recheck } from "@/lib/recheck"
+import { anyBroken, problems } from "@/lib/problems"
 import { useRouter } from "@/lib/router-context"
-import { orphansOf, type StoreList } from "@/lib/stores"
 import { usePreviewAction } from "@/lib/use-preview-action"
 import { cn } from "@/lib/utils"
 
@@ -31,14 +29,14 @@ const ago = (iso: string) => {
 const tone: Record<string, Tone> = { ok: "ok", warn: "warn", fail: "bad" }
 const word: Record<string, string> = { ok: "Fine", warn: "Look", fail: "Broken" }
 
-type Act = ReturnType<typeof usePreviewAction>
-
 /** What needs a look across previews, by cause or by preview. */
 export default function DoctorPage() {
   const { search, setParams } = useRouter()
   const r = useApi<DoctorReport>("/api/doctor")
   const view: View = search.get("view") === "preview" ? "preview" : "cause"
-  const n = troubleCount(r.data)
+  const snap = useApi<Snapshot>("/api/previews")
+  const all = problems(snap.data, r.data)
+  const n = all.length
   const findings = byCause(r.data?.findings)
   const act = usePreviewAction()
   const [checking, setChecking] = useState(false)
@@ -57,15 +55,7 @@ export default function DoctorPage() {
     <>
       <PageHeader
         title="Doctor"
-        pill={
-          r.data ? (
-            n === 0 ? (
-              <Pill tone="ok">All fine</Pill>
-            ) : (
-              <Pill tone={findings.some((f) => f.status === "fail") ? "bad" : "warn"}>{`${n} to look at`}</Pill>
-            )
-          ) : undefined
-        }
+        pill={r.data ? n === 0 ? <Pill tone="ok">All fine</Pill> : <Pill tone={anyBroken(all) ? "bad" : "warn"}>{`${n} to look at`}</Pill> : undefined}
         meta={r.data ? `checked ${ago(r.data.checked)}` : undefined}
         actions={
           <IconButton label="Check again" disabledWhy={checking ? "Checking…" : undefined} onClick={() => void checkAgain()}>
@@ -162,41 +152,6 @@ function PreviewName({ t }: { t: Touch }) {
   return <RowLink to={pagePath(t.id)}>{t.id}</RowLink>
 }
 
-/** What the dashboard can do for one preview a finding touches. */
-function RowAction({ f, t, act }: { f: Finding; t: Touch; act: Act }) {
-  if (f.cause === "orphan-data") return <DeleteOrphans t={t} />
-  if (t.gone) return null
-  if (f.action === "leftovers") return <RemoveLeftovers id={t.id} items={t.leftovers ?? []} look="small" />
-  if (f.action === "start")
-    return (
-      <button
-        type="button"
-        className="btn h-8 px-3 text-[13px]"
-        disabled={act.busy !== ""}
-        onClick={() => void act.run(t.id, "start", "Starting").then(recheck)}
-      >
-        Start
-      </button>
-    )
-  if (f.action === "trust") return <ApproveManifest id={t.id} />
-  if (f.action === "rerun" && t.owner && t.reruns?.length) return <RerunHook owner={t.owner} runs={t.reruns} what={`the failed hook for ${t.id}`} />
-  if (f.action === "remove" || f.action === "gc")
-    return (
-      <Link to={`${pagePath(t.id)}/remove`} className="btn h-8 px-3 text-[13px] no-underline">
-        Remove
-      </Link>
-    )
-  return null
-}
-
-/** Delete the volumes a "Data nobody owns" row stands for (T-21). */
-function DeleteOrphans({ t }: { t: Touch }) {
-  const list = useApi<StoreList>("/api/data")
-  const stores = orphansOf(list.data?.stores, t.link)
-  if (stores.length === 0) return null
-  return <DeleteData stores={stores} look="small" />
-}
-
 /** By cause (the default): a card per cause: its fix, then the previews
  * it touches. */
 function Cause({ f, act }: { f: Finding; act: Act }) {
@@ -237,7 +192,7 @@ function Cause({ f, act }: { f: Finding; act: Act }) {
                   Look
                 </Link>
               )}
-              <RowAction f={f} t={t} act={act} />
+              <FindingFix f={f} t={t} act={act} />
             </li>
           ))}
         </ul>
