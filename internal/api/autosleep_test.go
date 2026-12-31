@@ -2,6 +2,9 @@ package api
 
 import (
 	"encoding/json"
+	"os"
+	"path/filepath"
+	"strings"
 	"testing"
 )
 
@@ -41,6 +44,15 @@ func TestAutosleepPerProject(t *testing.T) {
 	if a := get(); a.Projects["shop"] != "" || a.Projects["sso"] != "30m" {
 		t.Errorf("after default: %+v", a)
 	}
+	// A value is trimmed before it is saved, so the picker finds it.
+	send(t, ts, hreq{method: "PUT", path: "/api/autosleep/sso", body: `{"sleep_after":" 2h "}`, h: h})
+	if a := get(); a.Projects["sso"] != "2h" {
+		t.Errorf("untrimmed: %q", a.Projects["sso"])
+	}
+	// Junk names every accepted kind of value, default included.
+	if _, body := send(t, ts, hreq{method: "PUT", path: "/api/autosleep/shop", body: `{"sleep_after":"soon"}`, h: h}); !strings.Contains(body, "default") {
+		t.Errorf("junk: %s", body)
+	}
 	for _, bad := range []struct{ path, body string }{
 		{"/api/autosleep/shop", `{"sleep_after":"soon"}`},
 		{"/api/autosleep/shop", `{}`},
@@ -49,5 +61,12 @@ func TestAutosleepPerProject(t *testing.T) {
 		if resp, body := send(t, ts, hreq{method: "PUT", path: bad.path, body: bad.body, h: h}); resp.StatusCode != 400 {
 			t.Errorf("%s %s: %d %s", bad.path, bad.body, resp.StatusCode, body)
 		}
+	}
+	// A good value that can't be written is the service's fault: 500.
+	cfg := filepath.Join(s.Home, "config.json")
+	os.Remove(cfg)
+	os.Mkdir(cfg, 0o755)
+	if resp, body := send(t, ts, hreq{method: "PUT", path: "/api/autosleep/shop", body: `{"sleep_after":"1h"}`, h: h}); resp.StatusCode != 500 {
+		t.Errorf("unwritable config.json: %d %s", resp.StatusCode, body)
 	}
 }

@@ -4,6 +4,7 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
+	"strings"
 
 	"github.com/phuzle/alm-preview/internal/naming"
 	"github.com/phuzle/alm-preview/internal/preview"
@@ -64,12 +65,20 @@ func (s *Server) putAutosleep(w http.ResponseWriter, r *http.Request) {
 		fail(w, http.StatusBadRequest, errors.New("sleep_after is a duration like 2h, off, or default"))
 		return
 	}
-	v := *in.SleepAfter
-	if d, err := preview.ParseAfter(v); v != "default" && err == nil && d == 0 {
-		v = "off" // "0" and the like
+	v := strings.TrimSpace(*in.SleepAfter)
+	if v != "default" {
+		d, err := preview.ParseAfter(v)
+		if err != nil {
+			fail(w, http.StatusBadRequest, fmt.Errorf("%w; or default to follow the default", err))
+			return
+		}
+		if d == 0 {
+			v = "off" // "0" and the like
+		}
 	}
+	// The value is checked: what fails now is writing config.json.
 	if err := s.env().SetSleepAfter(project, v); err != nil {
-		fail(w, http.StatusBadRequest, err)
+		fail(w, http.StatusInternalServerError, err)
 		return
 	}
 	s.events.stale(Stale{Kind: "settings", Paths: []string{"/api/autosleep"}})
