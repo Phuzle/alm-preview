@@ -51,11 +51,32 @@ func TestServiceTarget(t *testing.T) {
 	if _, err := serviceTarget(p, cs, "old-db", "start"); !errors.Is(err, ErrRefused) || !strings.Contains(err.Error(), "asleep") {
 		t.Errorf("asleep start: %v", err)
 	}
-	if _, err := serviceTarget(p, cs, "old-db", "remove"); err != nil {
-		t.Errorf("asleep remove of a stopped one: %v", err)
+	if _, err := serviceTarget(p, cs, "old-db", "remove"); !errors.Is(err, ErrRefused) || !strings.Contains(err.Error(), "asleep") {
+		t.Errorf("asleep remove: %v", err)
 	}
 	p.Status = "down"
 	if _, err := serviceTarget(p, nil, "api", "start"); !errors.Is(err, ErrRefused) || !strings.Contains(err.Error(), "no containers") {
 		t.Errorf("down: %v", err)
+	}
+}
+
+func TestServiceAllowedGuardsAProvider(t *testing.T) {
+	sso := &state.Preview{ID: "sso/main", Status: "running", Services: map[string]state.Service{"keycloak": {ComposeService: "kc"}}}
+	st := &state.State{Previews: map[string]*state.Preview{
+		"sso/main":      sso,
+		"shop/checkout": {ID: "shop/checkout", Status: "running", Shares: map[string]*state.Share{"auth": {Provider: "sso/main", ProviderService: "keycloak"}}},
+		"shop/old":      {ID: "shop/old", Status: "down", Shares: map[string]*state.Share{"keycloak": {Provider: "sso/main", ProviderService: "keycloak"}}},
+	}}
+	for _, action := range []string{"stop", "remove"} {
+		err := serviceAllowed(st, sso, "kc", action)
+		if !errors.Is(err, ErrRefused) || !strings.Contains(err.Error(), "used by shop/checkout:") {
+			t.Errorf("%s kc: %v", action, err)
+		}
+	}
+	if err := serviceAllowed(st, sso, "kc", "restart"); err != nil {
+		t.Errorf("restart kc: %v", err)
+	}
+	if err := serviceAllowed(st, sso, "other", "stop"); err != nil {
+		t.Errorf("stop other: %v", err)
 	}
 }

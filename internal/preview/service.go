@@ -3,6 +3,8 @@ package preview
 import (
 	"context"
 	"fmt"
+	"slices"
+	"strings"
 
 	"github.com/phuzle/alm-preview/internal/dock"
 	"github.com/phuzle/alm-preview/internal/state"
@@ -22,8 +24,11 @@ const (
 // of the preview key. service is the compose service's name, as the
 // Services tab lists it (its own services and its network-only ones).
 func (e *Env) ServiceAction(ctx context.Context, key, service, action string) (string, error) {
-	p, _, err := e.Lookup(key)
+	p, st, err := e.Lookup(key)
 	if err != nil {
+		return "", err
+	}
+	if err := serviceAllowed(st, p, service, action); err != nil {
 		return "", err
 	}
 	cs, err := dock.Containers(ctx, p.ComposeProject)
@@ -54,23 +59,62 @@ func (e *Env) ServiceAction(ctx context.Context, key, service, action string) (s
 	}
 }
 
-// serviceTarget is the container action acts on, or why it can't.
-func serviceTarget(p *state.Preview, cs []dock.Container, service, action string) (dock.Container, error) {
+// serviceAllowed says why action can't run on service before Docker is
+// asked: an unknown action, a service taken from another preview, a preview
+// that is down or asleep, or one whose service other previews use.
+func serviceAllowed(st *state.State, p *state.Preview, service, action string) error {
 	switch action {
 	case ServiceStart, ServiceStop, ServiceRestart, ServiceRemove:
 	default:
-		return dock.Container{}, fmt.Errorf("%w: unknown service action %q", ErrRefused, action)
+		return fmt.Errorf("%w: unknown service action %q", ErrRefused, action)
 	}
 	if sh := p.Shares[service]; sh != nil {
-		return dock.Container{}, fmt.Errorf("%w: %s takes its %s from %s: act on it there", ErrRefused, p.ID, service, sh.Provider)
+		return fmt.Errorf("%w: %s takes its %s from %s: act on it there", ErrRefused, p.ID, service, sh.Provider)
 	}
 	switch p.Status {
 	case "down":
-		return dock.Container{}, fmt.Errorf("%w: %s has no containers", ErrRefused, p.ID)
+		return fmt.Errorf("%w: %s has no containers", ErrRefused, p.ID)
 	case Sleeping:
-		if action != ServiceRemove {
-			return dock.Container{}, fmt.Errorf("%w: %s is asleep: wake it first", ErrRefused, p.ID)
+		return fmt.Errorf("%w: %s is asleep: wake it first", ErrRefused, p.ID)
+	}
+	if action == ServiceStop || action == ServiceRemove {
+		if users := usersOf(st, p, service); len(users) > 0 {
+			return fmt.Errorf("%w: %s's %s is used by %s: they would lose it", ErrRefused, p.ID, service, strings.Join(users, ", "))
 		}
+	}
+	return nil
+}
+
+// usersOf lists the previews (not down) that take compose service service
+// from p.
+func usersOf(st *state.State, p *state.Preview, service string) []string {
+	if st == nil {
+		return nil
+	}
+	var out []string
+	for _, a := range st.Consumers(p.ID) {
+		name := a.ProviderService
+		if name == "" {
+			name = a.Service
+		}
+		compose := name
+		if s, ok := p.Services[name]; ok && s.ComposeService != "" {
+			compose = s.ComposeService
+		}
+		if compose != service {
+			continue
+		}
+		if q := st.Previews[a.Consumer]; q != nil && q.Status != "down" && !slices.Contains(out, a.Consumer) {
+			out = append(out, a.Consumer)
+		}
+	}
+	return out
+}
+
+// serviceTarget is the container action acts on, or why it can't.
+func serviceTarget(p *state.Preview, cs []dock.Container, service, action string) (dock.Container, error) {
+	if err := serviceAllowed(nil, p, service, action); err != nil {
+		return dock.Container{}, err
 	}
 	var found []dock.Container
 	for _, c := range cs {
