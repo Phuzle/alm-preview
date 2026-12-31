@@ -677,6 +677,9 @@ func serviceState(ss preview.ServiceStatus) string {
 	if ss.Done {
 		return "done"
 	}
+	if ss.Failed != "" {
+		return "failed (" + ss.Failed + ")"
+	}
 	return ss.State
 }
 

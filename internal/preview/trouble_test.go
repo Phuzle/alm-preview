@@ -14,12 +14,14 @@ func TestCountServices(t *testing.T) {
 	}{
 		{"none", nil, 0, 0},
 		{"all up", []dock.Container{{State: "running"}, {State: "running"}}, 2, 2},
-		{"a finished job is left out while others run", []dock.Container{{State: "running"}, {State: "exited", Done: true}}, 1, 1},
+		{"a done job is left out while others run", []dock.Container{{State: "running"}, {Name: "init", State: "exited", Done: true}}, 1, 1},
+		{"an exited-0 leftover counts", []dock.Container{{State: "running"}, {Name: "old", State: "exited", Done: true}}, 1, 2},
 		{"one down", []dock.Container{{State: "running"}, {State: "exited"}}, 1, 2},
-		{"asleep counts every container", []dock.Container{{State: "exited", Done: true}, {State: "exited"}}, 0, 2},
+		{"asleep counts every container", []dock.Container{{Name: "init", State: "exited", Done: true}, {State: "exited"}}, 0, 2},
 	}
+	done := map[string]bool{"init": true} // doneJobs: "old" is a leftover
 	for _, c := range cases {
-		if up, total := countServices(c.cs); up != c.up || total != c.total {
+		if up, total := countServices(c.cs, done); up != c.up || total != c.total {
 			t.Errorf("%s: %d/%d, want %d/%d", c.name, up, total, c.up, c.total)
 		}
 	}

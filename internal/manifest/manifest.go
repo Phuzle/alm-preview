@@ -411,13 +411,48 @@ func (m *Manifest) Public() string {
 // env, hooks, and which volumes may be filled with another preview's data).
 // Services and match only pick ports and names.
 func (m *Manifest) TrustHash() string {
-	b, _ := json.Marshal(m.TrustedPart())
+	h, _ := m.TrustSnapshot()
+	return h
+}
+
+// TrustSnapshot is TrustHash and TrustedYAML from one reading of the
+// override files, so the text shown is exactly what the hash approves.
+func (m *Manifest) TrustSnapshot() (hash, text string) {
+	part := m.TrustedPart()
+	return hashOf(part), yamlOf(part)
+}
+
+func hashOf(part map[string]any) string {
+	b, _ := json.Marshal(part)
 	sum := sha256.Sum256(b)
 	return hex.EncodeToString(sum[:])
 }
 
+func yamlOf(part map[string]any) string {
+	b, _ := yaml.Marshal(part)
+	return string(b)
+}
+
 // TrustedPart is what TrustHash covers, shown to the user when asking.
 func (m *Manifest) TrustedPart() map[string]any {
+	return m.trustedPart(func(abs string) string {
+		b, err := os.ReadFile(abs)
+		if err != nil {
+			return "missing"
+		}
+		sum := sha256.Sum256(b)
+		return hex.EncodeToString(sum[:])
+	})
+}
+
+// TrustedYAMLFrom renders TrustedPart with each override file's checksum
+// from sum (given its absolute path): for an earlier copy, the files as
+// they were then.
+func (m *Manifest) TrustedYAMLFrom(sum func(abs string) string) string {
+	return yamlOf(m.trustedPart(sum))
+}
+
+func (m *Manifest) trustedPart(sum func(abs string) string) map[string]any {
 	part := map[string]any{"start": m.Start, "isolate": m.Isolate}
 	if len(m.Env) > 0 {
 		part["env"] = m.Env
@@ -433,13 +468,7 @@ func (m *Manifest) TrustedPart() map[string]any {
 	if len(m.Start.Overrides) > 0 {
 		sums := map[string]string{}
 		for i, f := range m.OverrideFiles() {
-			b, err := os.ReadFile(f)
-			if err != nil {
-				sums[m.Start.Overrides[i]] = "missing"
-				continue
-			}
-			sum := sha256.Sum256(b)
-			sums[m.Start.Overrides[i]] = hex.EncodeToString(sum[:])
+			sums[m.Start.Overrides[i]] = sum(f)
 		}
 		part["override_files"] = sums
 	}
@@ -448,8 +477,8 @@ func (m *Manifest) TrustedPart() map[string]any {
 
 // TrustedYAML renders TrustedPart for a prompt.
 func (m *Manifest) TrustedYAML() string {
-	b, _ := yaml.Marshal(m.TrustedPart())
-	return string(b)
+	_, t := m.TrustSnapshot()
+	return t
 }
 
 // ErrNotFound means no manifest applies to a checkout.

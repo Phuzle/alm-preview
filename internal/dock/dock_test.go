@@ -100,10 +100,10 @@ func TestParseSize(t *testing.T) {
 }
 
 func TestParseInspect(t *testing.T) {
-	out := "/pv-a-init-1\t2026-12-31T11:00:00.5Z\t2026-12-31T11:39:05.123456789Z\t2026-12-31T11:39:09Z\t0\n" +
+	out := "/pv-a-init-1\t2026-12-31T11:00:00.5Z\t2026-12-31T11:39:05.123456789Z\t2026-12-31T11:39:09Z\t0\tabc123\n" +
 		"/pv-a-tool-1\t2026-12-31T10:00:00Z\t0001-01-01T00:00:00Z\t0001-01-01T00:00:00Z\t0\n"
 	got := parseInspect(out)
-	if got["pv-a-init-1"].Finished.IsZero() || got["pv-a-init-1"].Exit != 0 {
+	if got["pv-a-init-1"].Finished.IsZero() || got["pv-a-init-1"].Exit != 0 || got["pv-a-init-1"].ID != "abc123" {
 		t.Fatalf("init: %+v", got["pv-a-init-1"])
 	}
 	if !got["pv-a-tool-1"].Started.IsZero() || got["pv-a-tool-1"].Created.IsZero() {

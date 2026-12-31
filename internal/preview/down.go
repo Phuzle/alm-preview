@@ -44,6 +44,8 @@ type Deletion struct {
 	Reason  string `json:"reason,omitempty"` // for gc
 	Volumes bool   `json:"volumes"`          // data goes too
 	Items   []Item `json:"items"`
+	// Running: some of its containers run; removing it stops them first.
+	Running bool `json:"running,omitempty"`
 }
 
 // plan lists exactly what removing p takes: its containers, the links state
@@ -56,6 +58,9 @@ func (e *Env) planDown(ctx context.Context, st *state.State, p *state.Preview, v
 	}
 	for _, c := range cs {
 		d.Items = append(d.Items, Item{Kind: "container", Name: c.Name})
+		if c.State == "running" || c.State == "restarting" {
+			d.Running = true
+		}
 	}
 	links := slices.Clone(p.Links)
 	if pr := st.Projects[p.Project]; pr != nil && pr.Current == p.ID && pr.CurrentLink != "" {
@@ -92,6 +97,9 @@ func Digest(ds []Deletion) string {
 	h := sha256.New()
 	for _, d := range ds {
 		fmt.Fprintf(h, "%s %v\n", d.ID, d.Volumes)
+		if d.Running { // one that started since the list was shown changes it
+			fmt.Fprintln(h, "  running")
+		}
 		for _, it := range d.Items {
 			fmt.Fprintf(h, "  %s %s\n", it.Kind, it.Name)
 		}

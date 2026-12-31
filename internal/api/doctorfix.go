@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"net/http"
 
 	"github.com/phuzle/alm-preview/internal/preview"
@@ -23,7 +24,7 @@ type Truster interface {
 // Collector is `alm pv gc` in two calls.
 type Collector interface {
 	PlanGC(ctx context.Context) (*preview.GCPlan, error)
-	CheckGC(ctx context.Context, hash string) error
+	CheckGC(ctx context.Context, hash string) ([]string, error)
 	RunGC(ctx context.Context, hash string) (*preview.DownResult, error)
 }
 
@@ -115,9 +116,17 @@ func (s *Server) gcRun(w http.ResponseWriter, r *http.Request) {
 		fail(w, http.StatusBadRequest, errors.New("hash is required: the plan's, from GET /api/gc"))
 		return
 	}
-	if err := c.CheckGC(r.Context(), in.Hash); err != nil {
+	ids, err := c.CheckGC(r.Context(), in.Hash)
+	if err != nil {
 		fail(w, w1cStatus(err), err)
 		return
+	}
+	// Not while one of them is busy (an up, a wake): gc would race it.
+	for _, id := range ids {
+		if a, busy := s.Activity.Busy(id); busy {
+			fail(w, http.StatusConflict, fmt.Errorf("%s is busy: %s is running; nothing was removed", id, a.Kind))
+			return
+		}
 	}
 	act := s.Long.Run(KindGC, "gc", "Remove previews whose folder or branch is gone, data included", func(ctx context.Context) (string, error) {
 		defer s.events.poke()

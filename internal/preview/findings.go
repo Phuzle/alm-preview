@@ -257,7 +257,7 @@ func newFinding(cause string) *Finding {
 	case "leftovers":
 		return &Finding{Cause: cause, Title: "Leftover containers", Status: "warn",
 			Why: "Containers that failed, or that the latest up didn't start: nothing uses them. Removing one keeps its volumes; if its service is still in the compose files, the next up makes it again.",
-			Fix: "Remove them (their volumes stay)", Action: "leftovers"}
+			Fix: "Remove them: their logs go, named volumes stay", Action: "leftovers"}
 	case "orphan-data":
 		return &Finding{Cause: cause, Title: "Data nobody owns", Status: "warn",
 			Why: "Volumes left by previews that are gone take disk space, and no remove will delete them.",

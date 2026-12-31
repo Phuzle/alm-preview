@@ -5,14 +5,17 @@ import type { Deletion, GCPlan, Line, TrustPlan } from "./api-types"
 import { sizeText } from "./stores"
 
 /** The approve confirm: what it compares with, and what approving does. */
-export function trustText(p: Pick<TrustPlan, "id" | "manifest" | "base" | "lines">): { title: string; body: string; button: string } {
+export function trustText(p: Pick<TrustPlan, "id" | "manifest" | "base" | "lines" | "overrides">): { title: string; body: string; button: string } {
   const changed = (p.lines ?? []).filter((l) => l.op !== " ").length
   const what = p.base
     ? `${changed === 1 ? "1 line changed" : `${changed} lines changed`} since ${p.base}.`
     : "No earlier approved copy is known, so this is all of what it runs."
   return {
     title: `Approve ${p.id}'s manifest?`,
-    body: `${what} Approving trusts ${p.manifest} as it is now, as alm pv trust does: up and its hooks run this code again.`,
+    body:
+      `${what} Approving trusts ${p.manifest} as it is now, as alm pv trust does: up and its hooks run this code again.` +
+      (p.overrides ? " Its override files show only as checksums: look at them in the files themselves." : "") +
+      " If the next up finds a different manifest (a local one added, say), it asks again.",
     button: "Approve",
   }
 }
@@ -50,10 +53,20 @@ export function deletionLine(d: Pick<Deletion, "items">): string {
 /** The gc confirm: each preview once, data included, can't be undone. */
 export function gcText(p: Pick<GCPlan, "previews" | "bytes">): { title: string; body: string; button: string } {
   const n = (p.previews ?? []).length
+  const running = (p.previews ?? []).filter((d) => d.running).length
   const data = p.bytes > 0 ? ` and ${sizeText(p.bytes)} of data` : " and their data"
+  const stops =
+    running === 0
+      ? ""
+      : running === n
+        ? n === 1
+          ? " It is running: it is stopped first."
+          : " They are running: each is stopped first."
+        : ` ${running} of them are running: those are stopped first.`
+  const what = n === 1 ? "it and its data" : `${n} and their data`
   return {
     title: n === 1 ? "Remove 1 preview whose folder or branch is gone?" : `Remove ${n} previews whose folder or branch is gone?`,
-    body: `This removes ${n === 1 ? "it" : "them"} with everything listed${data}, as alm pv gc does. Deleted data can't be got back.`,
-    button: n === 1 ? "Remove it and its data" : `Remove ${n} and their data`,
+    body: `This removes ${n === 1 ? "it" : "them"} with everything listed${data}, as alm pv gc does.${stops} Deleted data can't be got back.`,
+    button: running === 0 ? `Remove ${what}` : running === n && n === 1 ? "Stop and remove it and its data" : `Stop ${running} and remove ${what}`,
   }
 }

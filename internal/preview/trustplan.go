@@ -2,6 +2,8 @@ package preview
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"fmt"
 	"path/filepath"
 	"strings"
@@ -24,6 +26,8 @@ type TrustPlan struct {
 	// is known (Lines are all new then).
 	Base  string       `json:"base"`
 	Lines []trust.Line `json:"lines"`
+	// Overrides: it names override files, which appear only as checksums.
+	Overrides bool `json:"overrides,omitempty"`
 }
 
 // PlanTrust is the approval of key's manifest (the one Doctor checks: the
@@ -37,9 +41,9 @@ func (e *Env) PlanTrust(ctx context.Context, key string) (*TrustPlan, error) {
 	if err != nil {
 		return nil, err
 	}
-	plan := &TrustPlan{ID: p.ID, Manifest: m.Path, Hash: m.TrustHash()}
+	hash, now := m.TrustSnapshot() // Hash and Lines from one reading
+	plan := &TrustPlan{ID: p.ID, Manifest: m.Path, Hash: hash, Overrides: len(m.Start.Overrides) > 0}
 	plan.Trusted, _ = trust.IsTrusted(e.Home, plan.Hash)
-	now := m.TrustedYAML()
 	old, base := "", ""
 	if t, _ := trust.LastApproved(e.Home, m.Path); t != "" {
 		old, base = t, "the last approved copy"
@@ -69,7 +73,20 @@ func committedTrusted(dir, commit string, m *manifest.Manifest) string {
 	if err != nil {
 		return ""
 	}
-	return old.TrustedYAML()
+	// Override files as they were at commit, from git; one outside the
+	// checkout can't be known, so it always reads as changed.
+	return old.TrustedYAMLFrom(func(abs string) string {
+		r, err := filepath.Rel(dir, abs)
+		if err != nil || strings.HasPrefix(r, "..") {
+			return "not known at commit " + commit
+		}
+		b, err := gitx.Show(dir, commit, r)
+		if err != nil {
+			return "missing at commit " + commit
+		}
+		sum := sha256.Sum256(b)
+		return hex.EncodeToString(sum[:])
+	})
 }
 
 // ApproveTrust approves key's manifest, as `alm pv trust` does after its
@@ -84,13 +101,16 @@ func (e *Env) ApproveTrust(ctx context.Context, key, hash string) (string, error
 	if err != nil {
 		return "", err
 	}
-	if hash == "" || m.TrustHash() != hash {
+	// One reading of the manifest and its override files: the hash
+	// compared is the hash recorded, with the text it was made from.
+	now, text := m.TrustSnapshot()
+	if hash == "" || now != hash {
 		return "", fmt.Errorf("%w: %s changed again since it was shown; nothing was approved: look at it again", ErrRefused, m.Path)
 	}
 	if ok, _ := trust.IsTrusted(e.Home, hash); ok {
 		return fmt.Sprintf("%s is already trusted", m.Path), nil
 	}
-	if err := approve(e.Home, m); err != nil {
+	if err := approveExact(e.Home, m, hash, text); err != nil {
 		return "", err
 	}
 	if e.Cache != nil {

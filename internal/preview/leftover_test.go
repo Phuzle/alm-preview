@@ -11,7 +11,9 @@ import (
 
 func TestFindLeftovers(t *testing.T) {
 	up := time.Date(2026, 12, 31, 11, 39, 0, 0, time.UTC)
-	p := &state.Preview{ID: "shop/checkout", Status: "up", UpAt: up}
+	p := &state.Preview{ID: "shop/checkout", Status: "up", UpAt: up, Services: map[string]state.Service{
+		"api": {ComposeService: "api"}, "db": {ComposeService: "db"},
+	}}
 	cs := []dock.Container{
 		{Name: "api-1", Service: "api", State: "running"},
 		// A one-shot job the latest up ran: done.
@@ -25,6 +27,9 @@ func TestFindLeftovers(t *testing.T) {
 		// Made, never started, before the up.
 		{Name: "tool-1", Service: "tool", State: "created"},
 		{Name: "dead-1", Service: "dead", State: "dead"},
+		// A manifest service that crashed after the up: failed, not left
+		// over (its logs and volumes matter).
+		{Name: "db-1", Service: "db", State: "exited", Status: "Exited (1) 2 minutes ago"},
 	}
 	times := map[string]dock.Times{
 		"init-db-1":  {Started: up.Add(10 * time.Second), Finished: up.Add(20 * time.Second), Exit: 0},
@@ -32,7 +37,8 @@ func TestFindLeftovers(t *testing.T) {
 		"old-seed-1": {Started: up.Add(-72 * time.Hour), Finished: up.Add(-72 * time.Hour), Exit: 0},
 		"worker-1":   {Started: up.Add(10 * time.Second), Finished: up.Add(time.Hour), Exit: 143},
 		"tool-1":     {Created: up.Add(-time.Hour)},
-		"dead-1":     {Exit: 0},
+		"dead-1":     {Exit: 0, ID: "d34d"},
+		"db-1":       {Started: up.Add(5 * time.Second), Finished: up.Add(time.Minute), Exit: 1},
 	}
 	got := findLeftovers(p, cs, times)
 	var lines []string
@@ -42,6 +48,12 @@ func TestFindLeftovers(t *testing.T) {
 	want := "migrate-1 exited 1|old-seed-1 not started by the latest up|tool-1 not started by the latest up|dead-1 dead"
 	if strings.Join(lines, "|") != want {
 		t.Fatalf("got  %s\nwant %s", strings.Join(lines, "|"), want)
+	}
+	if got[3].ID != "d34d" {
+		t.Errorf("ID not kept: %+v", got[3])
+	}
+	if f := failedServices(p, cs, got); len(f) != 1 || f["db-1"] != "exited 1" {
+		t.Errorf("failed: %v", f)
 	}
 	done := doneJobs(cs, got)
 	if !done["init-db-1"] || done["old-seed-1"] || done["migrate-1"] {

@@ -72,6 +72,11 @@ func TestIntegrationLeftovers(t *testing.T) {
 	if w := whyOf(st); len(w) != 1 || w["init-bad"] != "exited 3" {
 		t.Fatalf("after the first up: %v", w)
 	}
+	// A manifest service that crashed is failed, not a leftover.
+	st = waitFor("crash exits", func(st preview.Status) bool { return svc(st, "crash").Failed != "" })
+	if f := svc(st, "crash").Failed; f != "exited 1" || whyOf(st)["crash"] != "" {
+		t.Fatalf("crash: failed %q, leftovers %v", f, whyOf(st))
+	}
 
 	// Past the minute's slack, an up without the profile leaves extra as it
 	// was: older than this up.
@@ -83,11 +88,11 @@ func TestIntegrationLeftovers(t *testing.T) {
 	if w := whyOf(st); len(w) != 2 || w["init-bad"] != "exited 3" || w["extra"] != "not started by the latest up" {
 		t.Fatalf("after the second up: %v", w)
 	}
-	if !svc(st, "init-ok").Done || svc(st, "extra").Done {
+	if !svc(st, "init-ok").Done || svc(st, "extra").Done || svc(st, "crash").Failed != "exited 1" {
 		t.Fatalf("done: init-ok %v, extra %v", svc(st, "init-ok").Done, svc(st, "extra").Done)
 	}
 	text := h.must(repo, "status", id)
-	if !strings.Contains(text, "2 leftover containers") || !strings.Contains(text, "docker rm ") {
+	if !strings.Contains(text, "2 leftover containers") || !strings.Contains(text, "docker rm ") || !strings.Contains(text, "failed (exited 1)") {
 		t.Fatalf("status text:\n%s", text)
 	}
 

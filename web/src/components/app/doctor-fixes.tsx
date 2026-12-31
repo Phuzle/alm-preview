@@ -178,6 +178,7 @@ export function CleanUpGone() {
                   <span>
                     <span className="font-medium">{d.id}</span>
                     {d.reason && <span className="text-muted-foreground"> · {d.reason}</span>}
+                    {d.running && <span className="text-amber-700 dark:text-amber-300"> · running: it is stopped first</span>}
                   </span>
                   <span className="text-muted-foreground">{deletionLine(d)}</span>
                   {(d.items ?? [])

@@ -30,7 +30,9 @@ func (b Envs) ApproveTrust(ctx context.Context, id, hash string) (string, error)
 	return b.envFor(ctx).ApproveTrust(ctx, id, hash)
 }
 func (b Envs) PlanGC(ctx context.Context) (*preview.GCPlan, error) { return b.env().PlanGC(ctx) }
-func (b Envs) CheckGC(ctx context.Context, hash string) error      { return b.env().CheckGC(ctx, hash) }
+func (b Envs) CheckGC(ctx context.Context, hash string) ([]string, error) {
+	return b.env().CheckGC(ctx, hash)
+}
 func (b Envs) RunGC(ctx context.Context, hash string) (*preview.DownResult, error) {
 	return b.envFor(ctx).RunGC(ctx, hash)
 }

@@ -85,6 +85,10 @@ func TestPlanAndApproveTrust(t *testing.T) {
 	if ok, _ := trust.IsTrusted(home, m.TrustHash()); !ok {
 		t.Fatal("not approved")
 	}
+	// The text kept is the one the approved hash was made from.
+	if got, _ := trust.LastApproved(home, mf); got != m.TrustedYAML() {
+		t.Fatalf("approved text: %q", got)
+	}
 
 	// Changed again: now the diff is against the copy just approved.
 	write("./seed.sh --fresh --quiet")
@@ -100,5 +104,41 @@ func TestPlanAndApproveTrust(t *testing.T) {
 	}
 	if n != 1 {
 		t.Fatalf("second diff: %v", plan.Lines)
+	}
+}
+
+// An earlier copy's override files come from git at its commit, not from
+// today's files: one changed since shows as changed. (Override files are
+// for manifests kept outside the repo, so a valid in-repo one has none;
+// Earlier doesn't validate, so an old copy may.)
+func TestCommittedTrustedOverrides(t *testing.T) {
+	dir := t.TempDir()
+	dir, _ = filepath.EvalSymlinks(dir)
+	os.MkdirAll(filepath.Join(dir, ".alm"), 0o755)
+	mf := filepath.Join(dir, ".alm", "preview.yml")
+	text := []byte("name: shop\nstart: {compose: [compose.yml], overrides: [../extra.yml, ../../outside.yml]}\nservices:\n  web: {container_port: 80}\n")
+	os.WriteFile(mf, text, 0o644)
+	os.WriteFile(filepath.Join(dir, "extra.yml"), []byte("services: {web: {image: nginx}}\n"), 0o644)
+	gitIn(t, dir, "init", "-q", "-b", "main")
+	gitIn(t, dir, "add", ".")
+	gitIn(t, dir, "commit", "-q", "-m", "first")
+	commit := gitIn(t, dir, "rev-parse", "--short", "HEAD")
+	os.WriteFile(filepath.Join(dir, "extra.yml"), []byte("services: {web: {image: evil, privileged: true}}\n"), 0o644)
+
+	m, err := manifest.Earlier(text, mf, dir, "repo")
+	if err != nil {
+		t.Fatal(err)
+	}
+	old, now := committedTrusted(dir, commit, m), m.TrustedYAML()
+	var changed []string
+	for _, l := range trust.Diff(old, now) {
+		if l.Op != " " {
+			changed = append(changed, l.Op+strings.TrimSpace(l.Text))
+		}
+	}
+	joined := strings.Join(changed, "|")
+	if !strings.Contains(joined, "-../extra.yml: ") || !strings.Contains(joined, "+../extra.yml: ") ||
+		!strings.Contains(joined, "-../../outside.yml: not known at commit "+commit) {
+		t.Fatalf("overrides: %v", changed)
 	}
 }
