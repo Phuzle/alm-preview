@@ -474,6 +474,14 @@ provides offers that preview's page instead, and the menu does nothing while
 the preview is asleep or down. Start and Restart need the manifest approved,
 as `up` does.
 
+The same menu switches a service to another preview's shared one ("Use a
+shared one…", which lists the shareable services that are up, the same name
+first) and a shared one back ("Run its own…"). Both are an `up --share` or
+`up --unshare` in the preview's folder, without a build: the confirm says the
+preview comes up again and which hooks run, and shows the command. Profiles
+given to an earlier `up` with `--profile` aren't remembered; the manifest's
+own `start.profiles` are used.
+
 Settings (`/settings`) holds the theme (Light, Dark or System), the page
 banner on or off (the extension reads it), the autosleep default (the same
 value as `alm pv autosleep AFTER`, kept in `config.json`), single-key

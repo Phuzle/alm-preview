@@ -10,6 +10,7 @@ import (
 	"crypto/rand"
 	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -73,7 +74,7 @@ start:
   compose: [compose.yaml]
   overrides: [`+project+`/override.yml]
 services:
-  web: {container_port: 80, port_env: WEB_PORT, public: true}
+  web: {container_port: 80, port_env: WEB_PORT, public: true, shareable: true}
   api:
     container_port: 80
     port_env: API_PORT
@@ -154,6 +155,37 @@ hooks:
 	if s := findArea(); s == nil || s.Owner != project+"/sharer" || s.Removal != "on_purge" || s.Guessed {
 		t.Fatalf("the consumer's area: %+v", s)
 	}
+	// The dashboard's switch (T-23): take main's web too, run its own web
+	// again, and refuse what can't be: sharing what it already shares,
+	// unsharing what it doesn't share, and running its own api, whose fixed
+	// address is main's.
+	sharerID := project + "/sharer"
+	env := &preview.Env{Home: home}
+	ctx := context.Background()
+	sharedFrom := func(svc string) string {
+		var st preview.Status
+		json.Unmarshal([]byte(h.must(tmp, "status", sharerID, "--json")), &st)
+		if sh := st.Shares[svc]; sh != nil {
+			return sh.Provider
+		}
+		return ""
+	}
+	if msg, err := env.ShareService(ctx, sharerID, "web", mainID, ""); err != nil || sharedFrom("web") != mainID || sharedFrom("api") != mainID {
+		t.Fatalf("share web: %v %q, web from %q, api from %q", err, msg, sharedFrom("web"), sharedFrom("api"))
+	}
+	if _, err := env.ShareService(ctx, sharerID, "web", mainID, "web"); !errors.Is(err, preview.ErrRefused) {
+		t.Fatalf("share web twice: %v", err)
+	}
+	if msg, err := env.UnshareService(ctx, sharerID, "web"); err != nil || sharedFrom("web") != "" || sharedFrom("api") != mainID {
+		t.Fatalf("unshare web: %v %q, web from %q", err, msg, sharedFrom("web"))
+	}
+	if _, err := env.UnshareService(ctx, sharerID, "web"); !errors.Is(err, preview.ErrRefused) {
+		t.Fatalf("unshare web twice: %v", err)
+	}
+	if _, err := env.UnshareService(ctx, sharerID, "api"); err == nil || !strings.Contains(err.Error(), "address is taken") || sharedFrom("api") != mainID {
+		t.Fatalf("its own api, at main's fixed address: %v, api from %q", err, sharedFrom("api"))
+	}
+
 	// The provider can come up again while a consumer uses it.
 	h.must(repo, "up")
 	h.must(tmp, "down", project+"/sharer", "--yes")

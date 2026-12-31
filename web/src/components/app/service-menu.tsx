@@ -1,10 +1,11 @@
 // One service's row menu on a preview's Services tab (T-19): Logs, then
 // start / stop / restart, and for a stopped container Remove, with a
 // confirm that names it. A service another preview provides offers that
-// preview's page instead.
+// preview's page instead. T-23: any service can switch to another
+// preview's shared one, and a shared one back to its own.
 
-import { ExternalLink, Loader2, MoreHorizontal, Play, RotateCcw, ScrollText, Square, Trash2 } from "lucide-react"
-import { useState, type ReactNode } from "react"
+import { ExternalLink, Link2, Loader2, MoreHorizontal, Play, RotateCcw, ScrollText, Square, Trash2, Unlink } from "lucide-react"
+import { useCallback, useState, type ReactNode } from "react"
 import { toast } from "sonner"
 import {
   AlertDialog,
@@ -30,12 +31,17 @@ import { queryClient } from "@/lib/query"
 import { removeText, serviceMenu, verbOf, type ServiceAction } from "@/lib/service-actions"
 import { sharedServicePath } from "@/lib/shared"
 import { Link } from "./router"
+import { ShareDialog, ShareRunning, UnshareDialog } from "./share-dialog"
 
 const icon: Record<ServiceAction, ReactNode> = { start: <Play />, stop: <Square />, restart: <RotateCcw />, remove: <Trash2 /> }
 
 export function ServiceMenu({ st, s, logs }: { st: Pick<Status, "id" | "state" | "shares">; s: ServiceStatus; logs: string }) {
   const [busy, setBusy] = useState(false)
   const [asking, setAsking] = useState(false)
+  const [sharing, setSharing] = useState(false)
+  const [unsharing, setUnsharing] = useState(false)
+  const [switching, setSwitching] = useState<string | null>(null) // a share or unshare's activity
+  const endSwitch = useCallback(() => setSwitching(null), [])
   const items = serviceMenu(st, s)
   const why = items.find((i) => i.kind === "action" && i.disabledWhy)
   const confirm = removeText(st.id, s)
@@ -55,6 +61,9 @@ export function ServiceMenu({ st, s, logs }: { st: Pick<Status, "id" | "state" |
     }
   }
 
+  if (switching) return <ShareRunning activity={switching} onEnd={endSwitch} />
+  const share = items.find((i) => i.kind === "share")
+  const unshare = items.find((i) => i.kind === "unshare")
   if (busy)
     return (
       <span className="inline-flex size-[34px] items-center justify-center text-muted-foreground" aria-live="polite" aria-label={`Working on ${s.name}`}>
@@ -89,6 +98,14 @@ export function ServiceMenu({ st, s, logs }: { st: Pick<Status, "id" | "state" |
                   <ExternalLink /> From {i.provider}: open it there
                 </Link>
               </DropdownMenuItem>
+            ) : i.kind === "share" ? (
+              <DropdownMenuItem key="share" onSelect={() => setSharing(true)}>
+                <Link2 /> {i.label}
+              </DropdownMenuItem>
+            ) : i.kind === "unshare" ? (
+              <DropdownMenuItem key="unshare" onSelect={() => setUnsharing(true)}>
+                <Unlink /> {i.label}
+              </DropdownMenuItem>
             ) : (
               <DropdownMenuItem
                 key={i.action}
@@ -102,6 +119,12 @@ export function ServiceMenu({ st, s, logs }: { st: Pick<Status, "id" | "state" |
           )}
         </DropdownMenuContent>
       </DropdownMenu>
+      {share?.kind === "share" && (
+        <ShareDialog id={st.id} service={s.name} current={share.current} open={sharing} onOpenChange={setSharing} onStarted={setSwitching} />
+      )}
+      {unshare?.kind === "unshare" && (
+        <UnshareDialog id={st.id} service={s.name} provider={unshare.provider} open={unsharing} onOpenChange={setUnsharing} onStarted={setSwitching} />
+      )}
       <AlertDialog open={asking} onOpenChange={setAsking}>
         <AlertDialogContent>
           <AlertDialogHeader>

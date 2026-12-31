@@ -63,6 +63,18 @@ func (f *fake) DeleteData(ctx context.Context, id string) (string, error) {
 	}
 	return "deleted volume pv-old-thing_data", nil
 }
+
+func (f *fake) ShareService(ctx context.Context, id, service, provider, psvc string) (string, error) {
+	f.log("share " + id + " " + service + "=" + provider + "." + psvc)
+	if provider == id {
+		return "", fmt.Errorf("%w: a preview can't use its own service", preview.ErrRefused)
+	}
+	return id + " now uses " + provider + "'s " + psvc, nil
+}
+func (f *fake) UnshareService(ctx context.Context, id, service string) (string, error) {
+	f.log("unshare " + id + " " + service)
+	return id + " runs its own " + service + " again", nil
+}
 func (f *fake) Hosts() ([]preview.HostInfo, error) {
 	return []preview.HostInfo{{Host: "a.hello.localhost", ID: "hello/a", Service: "web"}}, nil
 }
@@ -371,6 +383,36 @@ func TestDeleteData(t *testing.T) {
 		t.Fatalf("area: %d", st)
 	}
 	if st, _ := do(t, ts, req{method: "DELETE", path: "/api/data/volume:pv-old-thing_data", origin: ext}); st != 401 {
+		t.Fatalf("without a token: %d", st)
+	}
+}
+
+func TestShareRoutes(t *testing.T) {
+	s, f, ts := setup(t)
+	tok := pair(t, s, ts)
+	st, m := do(t, ts, req{method: "POST", path: "/api/previews/hello/a/services/auth/share", origin: ext, token: tok, body: `{"provider":"sso/main","service":"keycloak"}`})
+	if st != 200 || m["message"] != "hello/a now uses sso/main's keycloak" || !slices.Contains(f.calls, "share hello/a auth=sso/main.keycloak") {
+		t.Fatalf("share: %d %v %v", st, m, f.calls)
+	}
+	act, _ := m["activity"].(string)
+	if _, a := do(t, ts, req{path: "/api/activity/" + act, origin: ext, token: tok}); a["kind"] != KindShare || a["target"] != "hello/a" || a["title"] != "Use sso/main's keycloak in hello/a" {
+		t.Fatalf("activity: %v", a)
+	}
+	// The provider's service defaults to the same name.
+	do(t, ts, req{method: "POST", path: "/api/previews/hello/a/services/keycloak/share", origin: ext, token: tok, body: `{"provider":"sso/main"}`})
+	if f.calls[len(f.calls)-1] != "share hello/a keycloak=sso/main.keycloak" {
+		t.Fatalf("calls %v", f.calls)
+	}
+	if st, _ := do(t, ts, req{method: "POST", path: "/api/previews/hello/a/services/keycloak/share", origin: ext, token: tok, body: `{}`}); st != 400 {
+		t.Fatalf("no provider: %d", st)
+	}
+	if st, _ := do(t, ts, req{method: "POST", path: "/api/previews/hello/a/services/keycloak/share", origin: ext, token: tok, body: `{"provider":"hello/a"}`}); st != 409 {
+		t.Fatalf("its own: %d", st)
+	}
+	if st, m := do(t, ts, req{method: "POST", path: "/api/previews/hello/a/services/keycloak/unshare", origin: ext, token: tok}); st != 200 || m["message"] != "hello/a runs its own keycloak again" {
+		t.Fatalf("unshare: %d %v", st, m)
+	}
+	if st, _ := do(t, ts, req{method: "POST", path: "/api/previews/hello/a/services/keycloak/unshare", origin: ext}); st != 401 {
 		t.Fatalf("without a token: %d", st)
 	}
 }
