@@ -7,6 +7,7 @@ import (
 	"strings"
 
 	"github.com/phuzle/alm-preview/internal/dock"
+	"github.com/phuzle/alm-preview/internal/state"
 )
 
 // The web app's remove (PLAN.md section 15, W1c): a dry run lists exactly
@@ -68,11 +69,7 @@ func (e *Env) PlanRemove(ctx context.Context, key string, data bool) (*RemovePla
 			plan.Kept = append(plan.Kept, Item{Kind: "image", Name: img})
 		}
 	}
-	for _, a := range st.Consumers(p.ID) {
-		if c := st.Previews[a.Consumer]; c != nil && c.Status != "down" {
-			plan.Warnings = append(plan.Warnings, fmt.Sprintf("%s uses its %s for %s: that stops working until %s is up again", a.Consumer, a.ProviderService, a.Service, p.ID))
-		}
-	}
+	plan.Warnings = append(plan.Warnings, useWarnings(st, p.ID)...)
 	for _, q := range st.Sorted("") {
 		for svc, ups := range q.Wires {
 			for up, t := range ups {
@@ -110,4 +107,25 @@ func (e *Env) CheckRemove(ctx context.Context, key string, data bool, hash strin
 		return ErrPlanChanged
 	}
 	return nil
+}
+
+// useWarnings is one line per running consumer of provider, naming each
+// once with every service it takes from it.
+func useWarnings(st *state.State, provider string) []string {
+	var out []string
+	for _, u := range GroupUses(st.Consumers(provider), func(a state.Attachment) bool {
+		c := st.Previews[a.Consumer]
+		return c != nil && c.Status != "down"
+	}) {
+		out = append(out, fmt.Sprintf("%s: %s until %s is up again", u.Sentence(), stopsWorking(len(u.Services)), provider))
+	}
+	return out
+}
+
+// stopsWorking is "that stops working" or "those stop working".
+func stopsWorking(n int) string {
+	if n == 1 {
+		return "that stops working"
+	}
+	return "those stop working"
 }

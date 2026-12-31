@@ -47,19 +47,30 @@ func (e *Env) wakePort() int {
 // running.
 var ErrNoWaker = errors.New("the API service isn't running, so nothing would wake the preview: use `alm pv stop` instead, or see `alm plugins ls`")
 
+// wiredVerb is " is" for one preview, " are" for more.
+func wiredVerb(n int) string {
+	if n == 1 {
+		return " is"
+	}
+	return " are"
+}
+
 // whyAwake says why p mustn't sleep, or "": traffic that doesn't pass its
 // hostnames couldn't wake it.
 func whyAwake(st *state.State, p *state.Preview) string {
-	if cs := st.Consumers(p.ID); len(cs) > 0 {
-		var ids []string
-		for _, c := range cs {
-			if q := st.Previews[c.Consumer]; q != nil && q.Status != "down" {
-				ids = append(ids, c.Consumer)
-			}
+	uses := GroupUses(st.Consumers(p.ID), func(a state.Attachment) bool {
+		q := st.Previews[a.Consumer]
+		return q != nil && q.Status != "down"
+	})
+	if len(uses) > 0 {
+		var said []string
+		for _, u := range uses {
+			said = append(said, u.Sentence())
 		}
-		if len(ids) > 0 {
-			return "previews use its shared services over Docker's network, which wouldn't wake it: " + strings.Join(ids, ", ")
+		if len(said) == 1 {
+			return said[0] + " over Docker's network, which wouldn't wake it"
 		}
+		return "previews use it over Docker's network, which wouldn't wake it: " + strings.Join(said, "; ")
 	}
 	var wired []string
 	for _, q := range st.Sorted("") {
@@ -75,7 +86,7 @@ func whyAwake(st *state.State, p *state.Preview) string {
 		}
 	}
 	if len(wired) > 0 {
-		return "previews are wired to it over Docker's network, which wouldn't wake it: " + strings.Join(wired, ", ")
+		return andList(wired) + wiredVerb(len(wired)) + " wired to it over Docker's network, which wouldn't wake it"
 	}
 	return ""
 }

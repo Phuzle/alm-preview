@@ -698,8 +698,8 @@ func printStatus(s *preview.Status) {
 	if len(s.Volumes) > 0 {
 		fmt.Printf("volumes: %s\n", strings.Join(s.Volumes, ", "))
 	}
-	for _, c := range s.Consumers {
-		fmt.Printf("used by: %s (%s)\n", c.Consumer, c.Service)
+	for _, u := range preview.UsedBy(s.Consumers) {
+		fmt.Printf("used by: %s\n", u)
 	}
 	for _, svc := range sortedKeys(s.Wires) {
 		for _, up := range sortedKeys(s.Wires[svc]) {

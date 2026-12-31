@@ -72,9 +72,7 @@ func (e *Env) planDown(ctx context.Context, st *state.State, p *state.Preview, v
 			}
 		}
 	}
-	for _, svc := range sortedKeys(p.Shares) {
-		d.Items = append(d.Items, Item{Kind: "hook", Name: "on_detach of " + p.Shares[svc].Provider + " for " + svc})
-	}
+	d.Items = append(d.Items, detachItems(p.Shares)...)
 	if volumes {
 		if m, _ := e.purgeManifest(p); m != nil {
 			d.Items = append(d.Items, Item{Kind: "hook", Name: "on_purge of " + p.ID + " (its data outside its volumes)"})
@@ -177,13 +175,28 @@ func (e *Env) Down(ctx context.Context, key string, o DownOptions) (*DownResult,
 	}
 	msg := "removed " + p.ID
 	if len(consumers) > 0 {
-		var ids []string
-		for _, a := range consumers {
-			ids = append(ids, a.Consumer)
-		}
-		msg += fmt.Sprintf("\n  still attached, until it's up again: %s", strings.Join(ids, ", "))
+		msg += fmt.Sprintf("\n  still attached, until it's up again: %s", strings.Join(UsedBy(consumers), ", "))
 	}
 	return &DownResult{Done: true, Deletions: ds, Message: msg}, nil
+}
+
+// detachItems is one on_detach line per provider, naming its services:
+// "on_detach of sso/main for keycloak, vault".
+func detachItems(shares map[string]*state.Share) []Item {
+	byProvider := map[string][]string{}
+	var providers []string
+	for _, svc := range sortedKeys(shares) {
+		pr := shares[svc].Provider
+		if _, ok := byProvider[pr]; !ok {
+			providers = append(providers, pr)
+		}
+		byProvider[pr] = append(byProvider[pr], svc)
+	}
+	var out []Item
+	for _, pr := range providers {
+		out = append(out, Item{Kind: "hook", Name: "on_detach of " + pr + " for " + strings.Join(byProvider[pr], ", ")})
+	}
+	return out
 }
 
 // confirmDeletion asks, checks --yes, or runs the two-step token. ok means go

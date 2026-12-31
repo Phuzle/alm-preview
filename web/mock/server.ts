@@ -157,6 +157,22 @@ const shares: Sh[] = [
   { provider: "mail/main", service: "mailpit", users: [] },
 ]
 
+// Each consumer of provider once, with every service it takes from it, as
+// the service says it (T-18): "shop/checkout uses keycloak and vault".
+const andList = (xs: string[]) => (xs.length < 2 ? xs.join("") : `${xs.slice(0, -1).join(", ")} and ${xs[xs.length - 1]}`)
+function usesOf(provider: string, keep: (id: string) => boolean = () => true): { id: string; services: string[] }[] {
+  const out: { id: string; services: string[] }[] = []
+  for (const sh of shares.filter((x) => x.provider === provider))
+    for (const u of sh.users) {
+      if (!keep(u.id)) continue
+      let e = out.find((o) => o.id === u.id)
+      if (!e) out.push((e = { id: u.id, services: [] }))
+      if (!e.services.includes(sh.service)) e.services.push(sh.service)
+    }
+  return out.sort((a, b) => a.id.localeCompare(b.id))
+}
+const usesSentence = (u: { id: string; services: string[] }) => `${u.id} uses ${andList(u.services)}`
+
 // Hook runs (T-10): a shop preview's on_create, and sso/main's on_attach
 // and on_detach for each user of its services, kept on the provider.
 const runID = (hook: string, who: string, svc = "") => `${hook}-${who}-${svc}`.replace(/[^a-z0-9-]/gi, "-")
@@ -193,7 +209,9 @@ function hookRuns(p: Pv) {
         hook: detached ? "on_detach" : "on_attach",
         for: u.id,
         service: sh.service,
-        started: ago(detached ? 3 * 86_400_000 : 5_400_000),
+        // One consumer at a time, a service every second or two, as the
+        // service runs them.
+        started: ago((detached ? 3 * 86_400_000 : 5_400_000) + (u.id === "shop/search-v2" ? 120_000 : 0) + (sh.service === "keycloak" ? 1_500 : 0)),
         duration_ms: failed ? 2210 : 860,
         exit: failed ? 22 : 0,
         error: failed ? "exit status 22" : undefined,
@@ -1232,7 +1250,7 @@ function sharedRows() {
         ),
         ...wired.map((w) => `${w} is wired to ${sh.provider}: its calls there fail`),
       ]
-      const refusedBy = [...live.map((u) => u.id)]
+      const refusedBy = usesOf(sh.provider, (id) => id !== "docs-site/old")
       return {
         provider: sh.provider,
         service: sh.service,
@@ -1246,9 +1264,11 @@ function sharedRows() {
         wired,
         breaks,
         sleep_refused: refusedBy.length
-          ? `previews use its shared services over Docker's network, which wouldn't wake it: ${refusedBy.join(", ")}`
+          ? refusedBy.length === 1
+            ? `${usesSentence(refusedBy[0])} over Docker's network, which wouldn't wake it`
+            : `previews use it over Docker's network, which wouldn't wake it: ${refusedBy.map(usesSentence).join("; ")}`
           : wired.length
-            ? `previews are wired to it over Docker's network, which wouldn't wake it: ${wired.join(", ")}`
+            ? `${andList(wired)} ${wired.length === 1 ? "is" : "are"} wired to it over Docker's network, which wouldn't wake it`
             : "",
       }
     })
@@ -1264,9 +1284,9 @@ function removePlan(p: Pv, data: boolean) {
     { kind: "image", name: `${project(p)}-api:${slug(p)}`, size: "840MB", bytes: 8.4e8 },
   ]
   if (data) items.push(...dataItems)
-  const users = shares
-    .filter((s) => s.provider === p.id)
-    .flatMap((s) => s.users.map((u) => `${u.id} uses its ${s.service} for ${u.service}: that stops working until ${p.id} is up again`))
+  const users = usesOf(p.id, (id) => id !== "docs-site/old").map(
+    (u) => `${usesSentence(u)}: ${u.services.length === 1 ? "that stops working" : "those stop working"} until ${p.id} is up again`,
+  )
   return {
     id: p.id,
     data,
