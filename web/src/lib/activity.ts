@@ -15,7 +15,15 @@ const verbs: Record<string, [running: string, done: string, failed: string]> = {
   "shared-sleep": ["Putting to sleep shared service", "Put to sleep shared service", "Couldn't put to sleep shared service"],
   "shared-wake": ["Waking shared service", "Woke shared service", "Couldn't wake shared service"],
   "shared-restart": ["Restarting shared service", "Restarted shared service", "Couldn't restart shared service"],
+  // One service of a preview (T-19): the title is the service.
+  "service-start": ["Starting", "Started", "Couldn't start"],
+  "service-stop": ["Stopping", "Stopped", "Couldn't stop"],
+  "service-restart": ["Restarting", "Restarted", "Couldn't restart"],
+  "service-remove": ["Removing", "Removed", "Couldn't remove"],
 }
+
+/** What a service action acted on: "api", or "sessions-db's container". */
+const serviceObject = (a: Pick<Activity, "kind" | "title">) => (a.kind === "service-remove" ? `${a.title}'s container` : (a.title ?? ""))
 
 /** Is it a shared service's action (its target is the service's name)? */
 export const isShared = (kind: string) => kind === "shared" || kind.startsWith("shared-")
@@ -32,7 +40,8 @@ export function describe(a: Pick<Activity, "kind" | "target" | "outcome" | "titl
   // A kind this app has no words for: the caller's own title, if it gave one.
   if (!known && a.title) return a.outcome === "running" ? `${a.title}…` : a.outcome === "failed" ? `Failed: ${a.title}` : a.title
   const v = known ?? [`Running ${a.kind} on`, `Ran ${a.kind} on`, `${a.kind} failed on`]
-  const t = short ? shortTarget(a.target) : a.target
+  let t = short ? shortTarget(a.target) : a.target
+  if (a.kind.startsWith("service-") && a.title) t = `${serviceObject(a)} ${a.kind === "service-remove" ? "from" : "of"} ${t}`
   if (a.outcome === "running") return `${v[0]} ${t}…`
   return `${a.outcome === "failed" ? v[2] : v[1]} ${t}`
 }
@@ -92,12 +101,15 @@ export function action(a: Pick<Activity, "kind" | "outcome" | "title">): string 
   const known = verbs[a.kind]
   if (!known) return a.title || a.kind
   const v = a.outcome === "running" ? known[0] : a.outcome === "failed" ? known[2] : known[1]
+  // One service of the preview the Preview column shows: name the service.
+  if (a.kind.startsWith("service-") && a.title) return `${v} ${serviceObject(a)}`
   // "Couldn't put to sleep shared service" reads fine; drop the noun the Preview column shows.
   return v.replace(/ shared service$/, "").replace(/ to$/, "")
 }
 
 /** A kind as a filter choice: "Wake", "Shared service: restart". */
 export function kindLabel(kind: string): string {
+  if (kind.startsWith("service-")) return `One service: ${kind.slice(8)}`
   const shared = kind.startsWith("shared-") ? kind.slice(7) : kind === "shared" ? "change" : ""
   const word = shared || kind
   const label = word === "use" ? "Switch" : word.charAt(0).toUpperCase() + word.slice(1)

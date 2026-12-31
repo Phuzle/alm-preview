@@ -48,6 +48,13 @@ func (f *fake) Stores(ctx context.Context) (*preview.StoreList, error) {
 	f.log("stores")
 	return &preview.StoreList{Stores: []preview.Store{{ID: "volume:pv-hello-a_data", Name: "pv-hello-a_data", Kind: "volume", Owner: "hello/a", Removal: "deleted"}}}, nil
 }
+func (f *fake) ServiceAction(ctx context.Context, id, service, action string) (string, error) {
+	f.log("service " + id + " " + service + " " + action)
+	if service == "web" && action == "remove" {
+		return "", fmt.Errorf("%w: hello/a's web is running: stop it first", preview.ErrRefused)
+	}
+	return id + "'s " + service + " " + action + "ed", nil
+}
 func (f *fake) Hosts() ([]preview.HostInfo, error) {
 	return []preview.HostInfo{{Host: "a.hello.localhost", ID: "hello/a", Service: "web"}}, nil
 }
@@ -312,6 +319,28 @@ func TestActions(t *testing.T) {
 	}
 	if f.calls[len(f.calls)-1] != "route hello/a X-Preview: b hello/b" {
 		t.Fatalf("calls %v", f.calls)
+	}
+}
+
+func TestServiceActions(t *testing.T) {
+	s, f, ts := setup(t)
+	tok := pair(t, s, ts)
+	st, m := do(t, ts, req{method: "POST", path: "/api/previews/hello/a/services/db/restart", origin: ext, token: tok})
+	if st != 200 || m["message"] != "hello/a's db restarted" || !slices.Contains(f.calls, "service hello/a db restart") {
+		t.Fatalf("restart: %d %v %v", st, m, f.calls)
+	}
+	act, _ := m["activity"].(string)
+	if _, a := do(t, ts, req{path: "/api/activity/" + act, origin: ext, token: tok}); a["kind"] != KindServiceRestart || a["target"] != "hello/a" || a["title"] != "db" {
+		t.Fatalf("activity: %v", a)
+	}
+	if st, m := do(t, ts, req{method: "POST", path: "/api/previews/hello/a/services/web/remove", origin: ext, token: tok}); st != 409 || !strings.Contains(fmt.Sprint(m["error"]), "stop it first") {
+		t.Fatalf("remove a running one: %d %v", st, m)
+	}
+	if st, _ := do(t, ts, req{method: "POST", path: "/api/previews/hello/a/services/db/explode", origin: ext, token: tok}); st != 404 {
+		t.Fatalf("unknown action: %d", st)
+	}
+	if st, _ := do(t, ts, req{method: "POST", path: "/api/previews/hello/a/services/db/stop", origin: ext}); st != 401 {
+		t.Fatalf("without a token: %d", st)
 	}
 }
 

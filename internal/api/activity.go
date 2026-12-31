@@ -171,6 +171,16 @@ func (l *ActivityLog) trim() {
 	l.entries = kept
 }
 
+// SetTitle sets the entry's own words for what it does (one line, at most
+// 200 characters): a service action names its service.
+func (e *Entry) SetTitle(title string) {
+	l := e.log
+	l.mu.Lock()
+	e.a.Title = oneLine(title, 200)
+	l.mu.Unlock()
+	l.announce(e.a.ID)
+}
+
 // Progress sets the entry's progress text (one line, at most 200
 // characters). Calls after Finish are ignored.
 func (e *Entry) Progress(text string) {

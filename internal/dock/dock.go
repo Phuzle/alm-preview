@@ -390,6 +390,24 @@ func RemoveVolume(ctx context.Context, name string) error {
 	return err
 }
 
+// ContainerDo runs `docker start|stop|restart NAME` on one container.
+func ContainerDo(ctx context.Context, verb, name string) error {
+	switch verb {
+	case "start", "stop", "restart":
+	default:
+		return fmt.Errorf("unknown container action %q", verb)
+	}
+	_, err := run(ctx, verb, name)
+	return err
+}
+
+// RemoveContainer removes one stopped container, never its volumes: no
+// -v and no -f, so Docker refuses a running one.
+func RemoveContainer(ctx context.Context, name string) error {
+	_, err := run(ctx, "rm", name)
+	return err
+}
+
 // RemoveImage removes an image by reference.
 func RemoveImage(ctx context.Context, ref string) error {
 	_, err := run(ctx, "image", "rm", ref)

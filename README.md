@@ -465,6 +465,15 @@ the dashboard itself (`Sec-Fetch-Site: same-origin` for reads, an exact
 `Origin: https://preview.localhost` for every change). Sessions are kept as
 hashes in `sessions.json` in the plugin's home.
 
+On a preview's Services tab each service has a menu: its logs, Restart and
+Stop while it runs, Start once it's stopped, and Remove container for a
+stopped one (a leftover, say). Remove asks first, names the container and
+removes only it (`docker rm`, never its volumes); if the service is still in
+the compose files, the next `up` makes it again. A service another preview
+provides offers that preview's page instead, and the menu does nothing while
+the preview is asleep or down. Start and Restart need the manifest approved,
+as `up` does.
+
 Settings (`/settings`) holds the theme (Light, Dark or System), the page
 banner on or off (the extension reads it), the autosleep default (the same
 value as `alm pv autosleep AFTER`, kept in `config.json`), single-key

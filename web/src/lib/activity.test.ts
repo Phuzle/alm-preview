@@ -93,3 +93,14 @@ test("filters read from the URL and keep running entries first, then newest", ()
 test("activityPath opens the row", () => {
   expect(activityPath("a b")).toBe("/activity?a=a%20b")
 })
+
+test("service actions name the service and its preview", () => {
+  expect(words({ kind: "service-stop", target: "shop/checkout", title: "sessions-db", outcome: "ok" })).toBe("Stopped sessions-db of shop/checkout")
+  expect(words({ kind: "service-remove", target: "shop/checkout", title: "sessions-db", outcome: "running" })).toBe(
+    "Removing sessions-db's container from shop/checkout…",
+  )
+  expect(words({ kind: "service-restart", target: "shop/checkout", title: "api", outcome: "failed" }, true)).toBe("Couldn't restart api of checkout")
+  expect(action({ kind: "service-remove", outcome: "ok", title: "sessions-db" })).toBe("Removed sessions-db's container")
+  expect(action({ kind: "service-stop", outcome: "running", title: "api" })).toBe("Stopping api")
+  expect(kindLabel("service-restart")).toBe("One service: restart")
+})

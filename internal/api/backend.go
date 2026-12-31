@@ -110,6 +110,9 @@ func (b Envs) Sleep(ctx context.Context, id string) (string, error) {
 func (b Envs) Wake(ctx context.Context, id string) (string, error) {
 	return b.envFor(ctx).Wake(ctx, id)
 }
+func (b Envs) ServiceAction(ctx context.Context, id, service, action string) (string, error) {
+	return b.envFor(ctx).ServiceAction(ctx, id, service, action)
+}
 func (b Envs) Rewake(ctx context.Context) []string { return b.env().Rewake(ctx) }
 
 func (b Envs) WakeTarget(host, path string, header, cookie func(string) string) (string, string) {
