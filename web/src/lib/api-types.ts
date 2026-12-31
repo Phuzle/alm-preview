@@ -310,6 +310,7 @@ export interface Status {
   current_url?: string
   project_host: string
   project_holder?: string
+  project_stale?: string
   use_why?: string
   services: ServiceStatus[] | null
   other_containers?: string[]

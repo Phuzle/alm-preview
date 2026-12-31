@@ -20,7 +20,7 @@ import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip
 import { ApiError, apiSend, pagePath, previewPath } from "@/lib/api"
 import type { ServiceStatus, Snapshot, Status } from "@/lib/api-types"
 import { tildify } from "@/lib/group"
-import { addressConfirm, confirmFor, providerOf, since, usersOf, usesOf, type Action } from "@/lib/preview-page"
+import { addressConfirm, confirmFor, staleWhose, providerOf, since, usersOf, usesOf, type Action } from "@/lib/preview-page"
 import { queryClient, useApi } from "@/lib/query"
 import type { PreviewTab } from "@/lib/routes"
 import { sharedServicePath } from "@/lib/shared"
@@ -205,7 +205,12 @@ function ProjectAddress({ st }: { st: Status }) {
         </Link>
       </span>
     )
-  return <span className="text-muted-foreground">Nobody holds {host}</span>
+  return (
+    <span className="text-muted-foreground">
+      Nobody holds {host}
+      {st.project_stale && <> · {staleWhose(st)} link is gone</>}
+    </span>
+  )
 }
 
 /** "Use this one": a text button, or the reason it can't, in its tooltip. */

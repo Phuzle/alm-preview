@@ -271,11 +271,15 @@ type Status struct {
 	// ProjectHost is the project's own address (PROJECT.localhost) and
 	// ProjectHolder the preview it shows, "" when nobody holds it. UseWhy
 	// says why Use can't point it here; "" when it can.
-	ProjectHost   string          `json:"project_host"`
-	ProjectHolder string          `json:"project_holder,omitempty"`
-	UseWhy        string          `json:"use_why,omitempty"`
-	Services      []ServiceStatus `json:"services"`
-	Others        []string        `json:"other_containers,omitempty"` // containers of no manifest service
+	ProjectHost   string `json:"project_host"`
+	ProjectHolder string `json:"project_holder,omitempty"`
+	// ProjectStale is the preview state names as the holder when alm's
+	// link for the address is gone or in another group: then nobody really
+	// holds it, and Use is offered on that preview too.
+	ProjectStale string          `json:"project_stale,omitempty"`
+	UseWhy       string          `json:"use_why,omitempty"`
+	Services     []ServiceStatus `json:"services"`
+	Others       []string        `json:"other_containers,omitempty"` // containers of no manifest service
 	// NetworkOnly are those containers as services: no address, reached
 	// over the preview's own network only.
 	NetworkOnly []ServiceStatus `json:"network_only,omitempty"`
@@ -354,12 +358,18 @@ func (e *Env) Status(ctx context.Context, key string) (*Status, error) {
 		State: stateWord(p, cs), Error: p.Error, Volumes: p.Volumes, Updated: p.Updated}
 	s.ProjectHost = naming.CurrentHost(p.Project)
 	if pr := st.Projects[p.Project]; pr != nil && pr.Current != "" {
-		s.ProjectHolder = pr.Current
 		if pr.CurrentLink != "" {
 			s.ProjectHost = pr.CurrentLink
 		}
-		if pr.Current == p.ID {
-			s.Current, s.CurrentURL = true, naming.URL(s.ProjectHost)
+		// State says who holds it; alm's link in the project's group says
+		// whether that is still so.
+		if r, ok := routes[s.ProjectHost]; ok && r.Group == naming.ProjectGroup(p.Project) {
+			s.ProjectHolder = pr.Current
+			if pr.Current == p.ID {
+				s.Current, s.CurrentURL = true, naming.URL(s.ProjectHost)
+			}
+		} else {
+			s.ProjectStale = pr.Current
 		}
 	}
 	by := dock.ByService(cs)
@@ -488,8 +498,12 @@ func useWhy(p *state.Preview, st *state.State, by map[string]dock.Container, rou
 		if r.Group != "" {
 			return fmt.Sprintf("%s is linked by the alm proxy group %s", host, r.Group)
 		}
-		if got := st.HostOwner(host); got != p.Project+" (current)" {
+		switch got := st.HostOwner(host); got {
+		case p.Project + " (current)":
+		case "":
 			return fmt.Sprintf("%s is linked in alm by something other than a preview", host)
+		default:
+			return fmt.Sprintf("%s belongs to %s", host, got)
 		}
 	}
 	return ""

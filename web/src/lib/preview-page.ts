@@ -44,15 +44,24 @@ export function since(iso: string | undefined, now = Date.now()): string {
   return `${Math.floor(s / 86400)} d`
 }
 
+/** Whose link to the project's address is gone: "this preview's" or "shop/a's". */
+export function staleWhose(st: Pick<Status, "id" | "project_stale">): string {
+  return st.project_stale === st.id ? "this preview's" : `${st.project_stale}'s`
+}
+
 /**
  * The confirm for Use this one (T-25): which address moves, from which
  * preview, to this one.
  */
-export function addressConfirm(st: Pick<Status, "id" | "project_host" | "project_holder">): { title: string; body: string; button: string } {
+export function addressConfirm(st: Pick<Status, "id" | "project_host" | "project_holder" | "project_stale">): { title: string; body: string; button: string } {
   const host = st.project_host
   return {
     title: `Point ${host} at ${st.id}?`,
-    body: st.project_holder ? `It moves from ${st.project_holder}, which keeps running at its own address.` : "Nobody holds it now.",
+    body: st.project_holder
+      ? `It moves from ${st.project_holder}, which keeps running at its own address.`
+      : st.project_stale
+        ? `Nobody holds it now: ${staleWhose(st)} link is gone.`
+        : "Nobody holds it now.",
     button: "Use this one",
   }
 }

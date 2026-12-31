@@ -518,6 +518,9 @@ function troubleOf(p: Pv): string | undefined {
   return p.error
 }
 
+// sso/main held sso.localhost, but alm's link is gone (T-25 review).
+const staleHolder: Record<string, string> = { sso: "sso/main" }
+
 // The preview PROJECT.localhost shows, as the Routing page has it (T-25).
 function holderOf(p: Pv): string | undefined {
   return hostRows().find((h) => h.current && h.project === project(p))?.id
@@ -527,6 +530,8 @@ function holderOf(p: Pv): string | undefined {
 function whyNotUse(p: Pv): string | undefined {
   const pub = p.services.find((s) => s.public)
   if (!pub) return "It has no public service: its manifest marks none `public: true`"
+  const from = shares.find((sh) => sh.users.some((u) => u.id === p.id && u.service === pub.name))
+  if (from) return `Its public service ${pub.name} is ${from.provider}'s`
   if (pub.state === "missing") return `It has no ${pub.name} container: start it first`
   return undefined
 }
@@ -604,6 +609,7 @@ function status(p: Pv) {
     current_url: holderOf(p) === p.id ? `https://${project(p)}.localhost` : undefined,
     project_host: `${project(p)}.localhost`,
     project_holder: holderOf(p),
+    project_stale: holderOf(p) ? undefined : staleHolder[project(p)],
     use_why: holderOf(p) === p.id ? undefined : whyNotUse(p),
     services: [...own, ...fromShares],
     network_only: p.services
@@ -1157,6 +1163,7 @@ async function handle(req: IncomingMessage, res: ServerResponse): Promise<boolea
       if (why) return (json(res, 400, { error: why }), true)
       const was = holderOf(p)
       for (const x of previews) if (project(x) === project(p)) x.current = x.id === p.id
+      delete staleHolder[project(p)]
       const msg = `https://${project(p)}.localhost → ${p.id} (${p.services.find((s) => s.public)?.name})`
       const act = startAct("use", p.id, "app", 1, () => ({ message: msg }))
       stale("previews", ["/api/previews", `/api/previews/${p.id}`, ...(was ? [`/api/previews/${was}`] : [])])

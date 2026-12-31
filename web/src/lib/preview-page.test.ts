@@ -50,4 +50,8 @@ test("use this one says which address moves, and from where", () => {
     button: "Use this one",
   })
   expect(addressConfirm({ id: "shop/b", project_host: "shop.localhost" }).body).toBe("Nobody holds it now.")
+  expect(addressConfirm({ id: "shop/b", project_host: "shop.localhost", project_stale: "shop/a" }).body).toBe("Nobody holds it now: shop/a's link is gone.")
+  expect(addressConfirm({ id: "shop/a", project_host: "shop.localhost", project_stale: "shop/a" }).body).toBe(
+    "Nobody holds it now: this preview's link is gone.",
+  )
 })
