@@ -297,9 +297,7 @@ func TestIntegration(t *testing.T) {
 
 	// Deleting data from the Data page (T-21): never a running preview's
 	// volume; a down one's, yes; one nobody owns once no container mounts it.
-	// Only volumes and a container this test makes.
-	env := &preview.Env{Home: home}
-	ctx := context.Background()
+	// Only volumes and a container this test makes. env and ctx are T-19's.
 	if _, err := env.DeleteData(ctx, preview.VolumeID("pv-"+project+"-main_hits")); !errors.Is(err, preview.ErrRefused) || !strings.Contains(err.Error(), "running") {
 		t.Fatalf("delete a running preview's volume: %v", err)
 	}
