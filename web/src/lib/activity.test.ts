@@ -116,3 +116,10 @@ test("leftovers-remove names the preview (T-20)", () => {
   expect(action({ kind: "leftovers-remove", outcome: "running" })).toBe("Removing leftover containers")
   expect(kindLabel("leftovers-remove")).toBe("Remove leftovers")
 })
+
+test("Doctor's fixes (T-22): trust names the preview, gc stands alone", () => {
+  expect(words({ kind: "trust", target: "shop/main", outcome: "ok" })).toBe("Approved the manifest of shop/main")
+  expect(words({ kind: "gc", target: "gc", outcome: "running" })).toBe("Removing previews whose folder or branch is gone…")
+  expect(action({ kind: "trust", outcome: "ok" })).toBe("Approved the manifest")
+  expect(kindLabel("gc")).toBe("Remove gone previews")
+})

@@ -33,7 +33,9 @@ type Finding struct {
 	// Action is what the dashboard can do about it with what the API
 	// already has: start (each preview), remove (each preview's remove
 	// page), data (the Data page), leftovers (remove each preview's
-	// leftover containers).
+	// leftover containers), trust (approve each preview's manifest, after
+	// its diff), gc (remove them all, after the list; each row also has
+	// its remove page).
 	Action   string  `json:"action,omitempty"`
 	Previews []Touch `json:"previews"`
 }
@@ -241,7 +243,7 @@ func newFinding(cause string) *Finding {
 	case "folder-gone":
 		return &Finding{Cause: cause, Title: "Folder or branch gone", Status: "warn",
 			Why: "The checkout it came from was deleted or its branch removed; it can't come up again.",
-			Fix: "Remove it (gc removes them all, data included)", Command: "alm pv gc", Action: "remove"}
+			Fix: "Remove it (gc removes them all, data included)", Command: "alm pv gc", Action: "gc"}
 	case "leftovers":
 		return &Finding{Cause: cause, Title: "Leftover containers", Status: "warn",
 			Why: "Containers that failed, or that the latest up didn't start: nothing uses them. Removing one keeps its volumes; if its service is still in the compose files, the next up makes it again.",
@@ -253,7 +255,7 @@ func newFinding(cause string) *Finding {
 	default:
 		return &Finding{Cause: "untrusted", Title: "Manifest changed since it was approved", Status: "warn",
 			Why: "Its manifest's start, env, hooks or overrides changed; until it's approved again, up refuses and hooks don't run.",
-			Fix: "Look at the change and approve it", Command: "alm pv trust FOLDER"}
+			Fix: "Look at the change and approve it", Command: "alm pv trust FOLDER", Action: "trust"}
 	}
 }
 

@@ -3,6 +3,7 @@ package api
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"net/http/httptest"
 	"strings"
 	"sync"
@@ -220,5 +221,88 @@ func TestSharedSleepRefused(t *testing.T) {
 	resp, _ = send(t, ts, hreq{method: "POST", path: "/api/shared/sso/main/keycloak/wake", h: map[string]string{"Cookie": ck, "Origin": AppOrigin}})
 	if resp.StatusCode != 202 {
 		t.Errorf("wake %d", resp.StatusCode)
+	}
+}
+
+// doctorFake adds Doctor's fixes (T-22) to w1cFake.
+type doctorFake struct {
+	*w1cFake
+	trusted string
+	gcHash  string
+}
+
+func (f *doctorFake) PlanTrust(ctx context.Context, id string) (*preview.TrustPlan, error) {
+	return &preview.TrustPlan{ID: id, Manifest: "/code/a/.alm/preview.yml", Hash: "h1", Base: "the last approved copy"}, nil
+}
+func (f *doctorFake) ApproveTrust(ctx context.Context, id, hash string) (string, error) {
+	if hash != "h1" {
+		return "", fmt.Errorf("%w: changed again since it was shown", preview.ErrRefused)
+	}
+	f.trusted = id
+	return "trusted /code/a/.alm/preview.yml; " + id + " can come up again", nil
+}
+func (f *doctorFake) PlanGC(ctx context.Context) (*preview.GCPlan, error) {
+	return &preview.GCPlan{Previews: []preview.Deletion{{ID: "hello/old", Reason: "folder is gone", Volumes: true}}, Hash: "g1"}, nil
+}
+func (f *doctorFake) CheckGC(ctx context.Context, hash string) error {
+	if hash != "g1" {
+		return preview.ErrPlanChanged
+	}
+	return nil
+}
+func (f *doctorFake) RunGC(ctx context.Context, hash string) (*preview.DownResult, error) {
+	f.gcHash = hash
+	return &preview.DownResult{Done: true, Message: "removed 1 stale preview(s)"}, nil
+}
+
+func TestDoctorFixEndpoints(t *testing.T) {
+	f := &doctorFake{w1cFake: &w1cFake{fake: &fake{}}}
+	s := New(f, t.TempDir(), []string{ext}, "test")
+	ts := httptest.NewServer(s.Handler())
+	t.Cleanup(func() { ts.Close(); s.Close() })
+	setPort(s, ts)
+	ck := SessionCookie + "=" + signIn(t, s, ts)
+	tok := pair(t, s, ts)
+	read := map[string]string{"Cookie": ck, "Sec-Fetch-Site": "same-origin"}
+	change := map[string]string{"Cookie": ck, "Origin": AppOrigin, "Content-Type": "application/json"}
+	token := map[string]string{"Origin": ext, "Authorization": "Bearer " + tok}
+
+	if resp, body := send(t, ts, hreq{path: "/api/previews/hello/a/trust", h: read}); resp.StatusCode != 200 || !strings.Contains(body, `"hash":"h1"`) {
+		t.Fatalf("trust plan %d %s", resp.StatusCode, body)
+	}
+	for name, c := range map[string]struct {
+		r    hreq
+		want int
+	}{
+		"trust plan with the extension's token": {hreq{path: "/api/previews/hello/a/trust", h: token}, 403},
+		"approve with the extension's token":    {hreq{method: "POST", path: "/api/previews/hello/a/trust", body: `{"hash":"h1"}`, h: token}, 403},
+		"approve without a hash":                {hreq{method: "POST", path: "/api/previews/hello/a/trust", body: `{}`, h: change}, 400},
+		"approve a stale hash":                  {hreq{method: "POST", path: "/api/previews/hello/a/trust", body: `{"hash":"h0"}`, h: change}, 409},
+		"gc plan with the extension's token":    {hreq{path: "/api/gc", h: token}, 403},
+		"gc without a hash":                     {hreq{method: "POST", path: "/api/gc", body: `{}`, h: change}, 400},
+		"gc with a stale hash":                  {hreq{method: "POST", path: "/api/gc", body: `{"hash":"g0"}`, h: change}, 409},
+		"gc without Origin":                     {hreq{method: "POST", path: "/api/gc", body: `{"hash":"g1"}`, h: read}, 403},
+	} {
+		if resp, body := send(t, ts, c.r); resp.StatusCode != c.want {
+			t.Errorf("%s: %d, want %d (%s)", name, resp.StatusCode, c.want, body)
+		}
+	}
+	if f.trusted != "" || f.gcHash != "" {
+		t.Fatalf("ran: %q %q", f.trusted, f.gcHash)
+	}
+	resp, body := send(t, ts, hreq{method: "POST", path: "/api/previews/hello/a/trust", body: `{"hash":"h1"}`, h: change})
+	if resp.StatusCode != 200 || f.trusted != "hello/a" || !strings.Contains(body, "can come up again") {
+		t.Fatalf("approve %d %s", resp.StatusCode, body)
+	}
+	if resp, body := send(t, ts, hreq{path: "/api/gc", h: read}); resp.StatusCode != 200 || !strings.Contains(body, "folder is gone") {
+		t.Fatalf("gc plan %d %s", resp.StatusCode, body)
+	}
+	resp, body = send(t, ts, hreq{method: "POST", path: "/api/gc", body: `{"hash":"g1"}`, h: change})
+	var started LongStarted
+	if json.Unmarshal([]byte(body), &started); resp.StatusCode != 202 {
+		t.Fatalf("gc %d %s", resp.StatusCode, body)
+	}
+	if a := waitAction(t, ts, ck, started.Action); a.Outcome != "ok" || a.Kind != KindGC || f.gcHash != "g1" {
+		t.Errorf("gc action %+v %q", a, f.gcHash)
 	}
 }

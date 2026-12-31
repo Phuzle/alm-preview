@@ -56,6 +56,12 @@ func Commit(dir string) string {
 	return s
 }
 
+// Show is a file at rev, by its path relative to dir ("./x" style).
+func Show(dir, rev, rel string) ([]byte, error) {
+	cmd := exec.Command("git", "-C", dir, "show", rev+":./"+filepath.ToSlash(rel))
+	return cmd.Output()
+}
+
 // BranchExists reports whether refs/heads/NAME exists in dir's repository.
 func BranchExists(dir, name string) bool {
 	_, err := git(dir, "rev-parse", "--verify", "-q", "refs/heads/"+name)

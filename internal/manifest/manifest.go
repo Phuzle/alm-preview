@@ -225,6 +225,18 @@ func Load(path, root, source string) (*Manifest, error) {
 	return m, nil
 }
 
+// Earlier reads an earlier copy of the manifest at path (from git, say),
+// with defaults but without checks, only to compare its TrustedYAML.
+func Earlier(b []byte, path, root, source string) (*Manifest, error) {
+	m, err := Parse(b)
+	if err != nil {
+		return nil, err
+	}
+	m.Path, m.Root, m.Source = path, root, source
+	m.defaults()
+	return m, nil
+}
+
 func (m *Manifest) defaults() {
 	if m.Isolate.Project == "" {
 		m.Isolate.Project = "COMPOSE_PROJECT_NAME"

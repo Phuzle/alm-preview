@@ -14,6 +14,9 @@ type Approval struct {
 	Project  string    `json:"project"`
 	Manifest string    `json:"manifest"`
 	Approved time.Time `json:"approved"`
+	// Trusted is the manifest's TrustedYAML as approved, so a later change
+	// can be shown as a diff. Empty for approvals from before it was kept.
+	Trusted string `json:"trusted,omitempty"`
 }
 
 // File is trust.json.
@@ -35,14 +38,35 @@ func IsTrusted(home, hash string) (bool, error) {
 
 // Approve records hash as approved.
 func Approve(home, hash, project, manifest string) error {
+	return ApproveText(home, hash, project, manifest, "")
+}
+
+// ApproveText records hash as approved, with the text that was approved.
+func ApproveText(home, hash, project, manifest, text string) error {
 	var f File
 	return store.Update(path(home), &f, func() error {
 		if f.Approved == nil {
 			f.Approved = map[string]Approval{}
 		}
-		f.Approved[hash] = Approval{Project: project, Manifest: manifest, Approved: time.Now().UTC().Truncate(time.Second)}
+		f.Approved[hash] = Approval{Project: project, Manifest: manifest, Approved: time.Now().UTC().Truncate(time.Second), Trusted: text}
 		return nil
 	})
+}
+
+// LastApproved is the text of manifest's newest approval that kept it, or
+// "".
+func LastApproved(home, manifest string) (string, error) {
+	var f File
+	if err := store.Read(path(home), &f); err != nil {
+		return "", err
+	}
+	var best Approval
+	for _, a := range f.Approved {
+		if a.Manifest == manifest && a.Trusted != "" && !a.Approved.Before(best.Approved) {
+			best = a
+		}
+	}
+	return best.Trusted, nil
 }
 
 // Revoke forgets every approval of a manifest file, so its next run asks again.

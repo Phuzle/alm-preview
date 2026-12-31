@@ -91,7 +91,13 @@ func (e *Env) checkTrust(m *manifest.Manifest) error {
 	if !e.Confirm("Trust it and run it?") {
 		return fmt.Errorf("%w: not approved", ErrUntrusted)
 	}
-	return trust.Approve(e.Home, h, m.Name, m.Path)
+	return approve(e.Home, m)
+}
+
+// approve records m's hash as approved, with the text approved: `alm pv
+// trust`, the first up's question and the dashboard's Approve all end here.
+func approve(home string, m *manifest.Manifest) error {
+	return trust.ApproveText(home, m.TrustHash(), m.Name, m.Path, m.TrustedYAML())
 }
 
 // Trust shows a manifest's code-running parts and asks to approve it.
