@@ -259,17 +259,27 @@ type ServiceStatus struct {
 
 // Status is `pv status`.
 type Status struct {
-	ID         string          `json:"id"`
-	Dir        string          `json:"dir"`
-	Branch     string          `json:"branch,omitempty"`
-	Commit     string          `json:"commit,omitempty"`
-	Compose    string          `json:"compose_project"`
-	State      string          `json:"state"`
-	Error      string          `json:"error,omitempty"`
-	Current    bool            `json:"current"`
-	CurrentURL string          `json:"current_url,omitempty"`
-	Services   []ServiceStatus `json:"services"`
-	Others     []string        `json:"other_containers,omitempty"` // containers of no manifest service
+	ID         string `json:"id"`
+	Dir        string `json:"dir"`
+	Branch     string `json:"branch,omitempty"`
+	Commit     string `json:"commit,omitempty"`
+	Compose    string `json:"compose_project"`
+	State      string `json:"state"`
+	Error      string `json:"error,omitempty"`
+	Current    bool   `json:"current"`
+	CurrentURL string `json:"current_url,omitempty"`
+	// ProjectHost is the project's own address (PROJECT.localhost) and
+	// ProjectHolder the preview it shows, "" when nobody holds it. UseWhy
+	// says why Use can't point it here; "" when it can.
+	ProjectHost   string `json:"project_host"`
+	ProjectHolder string `json:"project_holder,omitempty"`
+	// ProjectStale is the preview state names as the holder when alm's
+	// link for the address is gone or in another group: then nobody really
+	// holds it, and Use is offered on that preview too.
+	ProjectStale string          `json:"project_stale,omitempty"`
+	UseWhy       string          `json:"use_why,omitempty"`
+	Services     []ServiceStatus `json:"services"`
+	Others       []string        `json:"other_containers,omitempty"` // containers of no manifest service
 	// NetworkOnly are those containers as services: no address, reached
 	// over the preview's own network only.
 	NetworkOnly []ServiceStatus `json:"network_only,omitempty"`
@@ -346,10 +356,26 @@ func (e *Env) Status(ctx context.Context, key string) (*Status, error) {
 	branch, commit := e.gitInfo(p.Dir)
 	s := &Status{ID: p.ID, Dir: p.Dir, Branch: branch, Commit: commit, Compose: p.ComposeProject,
 		State: stateWord(p, cs), Error: p.Error, Volumes: p.Volumes, Updated: p.Updated}
-	if pr := st.Projects[p.Project]; pr != nil && pr.Current == p.ID {
-		s.Current, s.CurrentURL = true, naming.URL(pr.CurrentLink)
+	s.ProjectHost = naming.CurrentHost(p.Project)
+	if pr := st.Projects[p.Project]; pr != nil && pr.Current != "" {
+		if pr.CurrentLink != "" {
+			s.ProjectHost = pr.CurrentLink
+		}
+		// State says who holds it; alm's link in the project's group says
+		// whether that is still so.
+		if r, ok := routes[s.ProjectHost]; ok && r.Group == naming.ProjectGroup(p.Project) {
+			s.ProjectHolder = pr.Current
+			if pr.Current == p.ID {
+				s.Current, s.CurrentURL = true, naming.URL(s.ProjectHost)
+			}
+		} else {
+			s.ProjectStale = pr.Current
+		}
 	}
 	by := dock.ByService(cs)
+	if !s.Current {
+		s.UseWhy = useWhy(p, st, by, routes)
+	}
 	used := map[string]bool{}
 	for _, n := range p.ServiceNames() {
 		svc := p.Services[n]
@@ -452,6 +478,35 @@ func (e *Env) checkGroups(ctx context.Context, st *state.State, p *state.Preview
 		checks = append(checks, c)
 	}
 	return checks, mine
+}
+
+// useWhy says why Use would refuse p, from what Status has already read;
+// "" when Use can point the project's address at it.
+func useWhy(p *state.Preview, st *state.State, by map[string]dock.Container, routes map[string]alm.Route) string {
+	pub := p.PublicService()
+	if pub == "" {
+		return "It has no public service: its manifest marks none `public: true`"
+	}
+	if sh, shared := p.Shares[pub]; shared {
+		return fmt.Sprintf("Its public service %s is %s's", pub, sh.Provider)
+	}
+	if _, ok := by[p.Services[pub].ComposeService]; !ok {
+		return fmt.Sprintf("It has no %s container: start it first", pub)
+	}
+	host := naming.CurrentHost(p.Project)
+	if r, taken := routes[host]; taken && r.Group != naming.ProjectGroup(p.Project) {
+		if r.Group != "" {
+			return fmt.Sprintf("%s is linked by the alm proxy group %s", host, r.Group)
+		}
+		switch got := st.HostOwner(host); got {
+		case p.Project + " (current)":
+		case "":
+			return fmt.Sprintf("%s is linked in alm by something other than a preview", host)
+		default:
+			return fmt.Sprintf("%s belongs to %s", host, got)
+		}
+	}
+	return ""
 }
 
 // Use points PROJECT.localhost at a preview's public service: one

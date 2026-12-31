@@ -1,4 +1,4 @@
-import { ExternalLink, Moon, Play, RotateCcw, Square, Sun, Trash2 } from "lucide-react"
+import { ExternalLink, Moon, Pin, Play, RotateCcw, Square, Sun, Trash2 } from "lucide-react"
 import { useMemo, useState } from "react"
 import { toast } from "sonner"
 import { DataTable, RowHead, RowLink, Td, Th, Tr } from "@/components/app/data-table"
@@ -16,10 +16,11 @@ import {
   AlertDialogTitle,
 } from "@/components/ui/alert-dialog"
 import { Skeleton } from "@/components/ui/skeleton"
+import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip"
 import { ApiError, apiSend, pagePath, previewPath } from "@/lib/api"
 import type { ServiceStatus, Snapshot, Status } from "@/lib/api-types"
 import { tildify } from "@/lib/group"
-import { confirmFor, providerOf, since, usersOf, usesOf, type Action } from "@/lib/preview-page"
+import { addressConfirm, confirmFor, staleWhose, providerOf, since, usersOf, usesOf, type Action } from "@/lib/preview-page"
 import { queryClient, useApi } from "@/lib/query"
 import type { PreviewTab } from "@/lib/routes"
 import { sharedServicePath } from "@/lib/shared"
@@ -44,9 +45,10 @@ function Tabs({ id, tab }: { id: string; tab: PreviewTab }) {
 
 function useAction(id: string) {
   const [busy, setBusy] = useState("")
-  const run = async (action: string, verb: string) => {
+  // label replaces "verb id…"; also are other previews' pages it changes.
+  const run = async (action: string, verb: string, label?: string, also: string[] = []) => {
     setBusy(action)
-    const t = toast.loading(`${verb} ${id}…`)
+    const t = toast.loading(label ?? `${verb} ${id}…`)
     try {
       const r = await apiSend<{ message: string }>("POST", `${previewPath(id)}/${action}`)
       toast.success(r.message || `${verb} ${id}: done`, { id: t })
@@ -54,7 +56,7 @@ function useAction(id: string) {
       toast.error((e as ApiError).message, { id: t })
     } finally {
       setBusy("")
-      queryClient.invalidateQueries({ queryKey: [previewPath(id)] })
+      for (const p of [id, ...also]) queryClient.invalidateQueries({ queryKey: [previewPath(p)] })
       queryClient.invalidateQueries({ queryKey: ["/api/previews"] })
     }
   }
@@ -186,7 +188,57 @@ function DataTab({ st }: { st: Status }) {
   )
 }
 
-function SettingsTab({ st }: { st: Status }) {
+/** Who the project's own address shows: this one, another preview (a link), or nobody. */
+function ProjectAddress({ st }: { st: Status }) {
+  const host = <span className="font-mono text-[13px]">{st.project_host}</span>
+  if (st.current)
+    return (
+      <span>
+        <a href={st.current_url} target="_blank" rel="noreferrer noopener" className="link font-mono text-[13px]">
+          {st.project_host}
+        </a>{" "}
+        <span className="text-muted-foreground">shows this one</span>
+      </span>
+    )
+  if (st.project_holder)
+    return (
+      <span>
+        {host} <span className="text-muted-foreground">shows</span>{" "}
+        <Link to={pagePath(st.project_holder)} className="link">
+          {st.project_holder}
+        </Link>
+      </span>
+    )
+  return (
+    <span className="text-muted-foreground">
+      Nobody holds {host}
+      {st.project_stale && <> · {staleWhose(st)} link is gone</>}
+    </span>
+  )
+}
+
+/** "Use this one": a text button, or the reason it can't, in its tooltip. */
+function UseButton({ st, busy, onUse }: { st: Status; busy: boolean; onUse: () => void }) {
+  if (st.current) return null
+  const button = (
+    <button type="button" className="btn h-8 px-3 text-[13px] disabled:pointer-events-none disabled:opacity-40" disabled={busy || !!st.use_why} onClick={onUse}>
+      <Pin className="size-[14px]" aria-hidden="true" /> Use this one
+    </button>
+  )
+  if (!st.use_why) return button
+  return (
+    <Tooltip>
+      <TooltipTrigger asChild>
+        <span className="inline-flex" tabIndex={0}>
+          {button}
+        </span>
+      </TooltipTrigger>
+      <TooltipContent>{st.use_why}</TooltipContent>
+    </Tooltip>
+  )
+}
+
+function SettingsTab({ st, busy, onUse }: { st: Status; busy: boolean; onUse: () => void }) {
   return (
     <div className="flex flex-col gap-5">
       <Panel className="p-6">
@@ -195,10 +247,13 @@ function SettingsTab({ st }: { st: Status }) {
             { label: "Folder", value: tildify(st.dir), mono: true },
             { label: "Compose project", value: st.compose_project, mono: true },
             { label: "Branch", value: st.branch || "not a git checkout", mono: !!st.branch },
-            { label: "Address of the project", value: st.current ? (st.current_url ?? "this one") : "another preview", mono: true },
             { label: "Route rules", value: (st.rules ?? []).length },
           ]}
         />
+      </Panel>
+      <Panel className="flex flex-wrap items-center justify-between gap-4 p-6">
+        <Facts facts={[{ label: "Address of the project", value: <ProjectAddress st={st} /> }]} />
+        <UseButton st={st} busy={busy} onUse={onUse} />
       </Panel>
       <p className="px-1 text-[13px] text-muted-foreground">
         Autosleep and wiring come to this tab later. Until then: <span className="font-mono">alm pv autosleep</span>.
@@ -215,6 +270,7 @@ export default function PreviewPage({ project, slug, tab }: { project: string; s
   const mem = useApi<Snapshot>("/api/previews?memory=1")
   const { busy, run } = useAction(id)
   const [ask, setAsk] = useState<Action | null>(null)
+  const [askUse, setAskUse] = useState(false)
   const st = status.data
   const row = list.data?.previews?.find((r) => r.id === id)
   const memory = row?.memory ?? mem.data?.previews?.find((r) => r.id === id)?.memory
@@ -233,6 +289,11 @@ export default function PreviewPage({ project, slug, tab }: { project: string; s
   const verbs: Record<Action, string> = { restart: "Restarting", sleep: "Putting to sleep", stop: "Stopping" }
   const act = (a: Action) => (confirmFor(a, id, users) ? setAsk(a) : run(a, verbs[a]))
   const c = ask ? confirmFor(ask, id, users) : null
+  const u = st ? addressConfirm(st) : null
+  const use = () => {
+    if (!st) return
+    run("use", "Using", `Pointing ${st.project_host} at ${id}…`, st.project_holder ? [st.project_holder] : [])
+  }
 
   if (status.isError && status.error.status === 404) {
     return (
@@ -294,6 +355,11 @@ export default function PreviewPage({ project, slug, tab }: { project: string; s
               <a href={publicUrl} target="_blank" rel="noreferrer noopener" className="btn btn-primary">
                 <ExternalLink className="size-[15px]" aria-hidden="true" /> Open
               </a>
+            )}
+            {st && !st.current && (
+              <IconButton label={`Use this one for ${st.project_host}`} disabled={!!busy} disabledWhy={st.use_why} onClick={() => setAskUse(true)}>
+                <Pin />
+              </IconButton>
             )}
             {stopped ? (
               <IconButton label="Start" disabled={!!busy} onClick={() => run("start", "Starting")}>
@@ -363,7 +429,7 @@ export default function PreviewPage({ project, slug, tab }: { project: string; s
         {st && tab === "services" && <ServicesTab st={st} unknown={unknown} />}
         {st && tab === "data" && <DataTab st={st} />}
         {st && tab === "hooks" && <HooksTab st={st} />}
-        {st && tab === "settings" && <SettingsTab st={st} />}
+        {st && tab === "settings" && <SettingsTab st={st} busy={!!busy} onUse={() => setAskUse(true)} />}
       </div>
       <AlertDialog open={!!ask} onOpenChange={(o) => !o && setAsk(null)}>
         <AlertDialogContent>
@@ -380,6 +446,25 @@ export default function PreviewPage({ project, slug, tab }: { project: string; s
               }}
             >
               {c?.button}
+            </AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
+      <AlertDialog open={askUse} onOpenChange={setAskUse}>
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle>{u?.title}</AlertDialogTitle>
+            <AlertDialogDescription>{u?.body}</AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel>Cancel</AlertDialogCancel>
+            <AlertDialogAction
+              onClick={() => {
+                use()
+                setAskUse(false)
+              }}
+            >
+              {u?.button}
             </AlertDialogAction>
           </AlertDialogFooter>
         </AlertDialogContent>
