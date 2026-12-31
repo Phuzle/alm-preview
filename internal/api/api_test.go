@@ -56,6 +56,14 @@ func (f *fake) ServiceAction(ctx context.Context, id, service, action string) (s
 	return id + "'s " + service + " " + action + "ed", nil
 }
 
+func (f *fake) RemoveLeftovers(ctx context.Context, id string, containers []string) (string, error) {
+	f.log("leftovers " + id + " " + strings.Join(containers, ","))
+	if slices.Contains(containers, "pv-hello-a-web-1") {
+		return "", fmt.Errorf("%w: pv-hello-a-web-1 isn't a leftover container of hello/a (any more)", preview.ErrRefused)
+	}
+	return "removed 1 leftover container of hello/a: " + strings.Join(containers, ", ") + " (volumes kept)", nil
+}
+
 func (f *fake) DeleteData(ctx context.Context, id string) (string, error) {
 	f.log("delete " + id)
 	if id != "volume:pv-old-thing_data" {
@@ -360,6 +368,28 @@ func TestServiceActions(t *testing.T) {
 		t.Fatalf("unknown action: %d", st)
 	}
 	if st, _ := do(t, ts, req{method: "POST", path: "/api/previews/hello/a/services/db/stop", origin: ext}); st != 401 {
+		t.Fatalf("without a token: %d", st)
+	}
+}
+
+func TestRemoveLeftovers(t *testing.T) {
+	s, f, ts := setup(t)
+	tok := pair(t, s, ts)
+	st, m := do(t, ts, req{method: "POST", path: "/api/previews/hello/a/leftovers", body: `{"containers":["pv-hello-a-migrate-1"]}`, origin: ext, token: tok})
+	if st != 200 || !strings.Contains(fmt.Sprint(m["message"]), "removed 1 leftover container") || !slices.Contains(f.calls, "leftovers hello/a pv-hello-a-migrate-1") {
+		t.Fatalf("remove: %d %v %v", st, m, f.calls)
+	}
+	act, _ := m["activity"].(string)
+	if _, a := do(t, ts, req{path: "/api/activity/" + act, origin: ext, token: tok}); a["kind"] != KindLeftovers || a["target"] != "hello/a" {
+		t.Fatalf("activity: %v", a)
+	}
+	if st, m := do(t, ts, req{method: "POST", path: "/api/previews/hello/a/leftovers", body: `{"containers":["pv-hello-a-web-1"]}`, origin: ext, token: tok}); st != 409 || !strings.Contains(fmt.Sprint(m["error"]), "isn't a leftover") {
+		t.Fatalf("not a leftover: %d %v", st, m)
+	}
+	if st, _ := do(t, ts, req{method: "POST", path: "/api/previews/hello/a/leftovers", body: `{}`, origin: ext, token: tok}); st != 400 {
+		t.Fatalf("no containers: %d", st)
+	}
+	if st, _ := do(t, ts, req{method: "POST", path: "/api/previews/hello/a/leftovers", body: `{"containers":["x"]}`, origin: ext}); st != 401 {
 		t.Fatalf("without a token: %d", st)
 	}
 }

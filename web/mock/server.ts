@@ -27,6 +27,10 @@ interface Svc {
   // A manifest service that doesn't speak HTTP (a database on 5432): its
   // link exists, but the API sends no address for it (T-07).
   tcp?: number
+  // T-20: a one-shot job the latest up ran (exited 0), or a leftover
+  // container and why.
+  done?: boolean
+  leftover?: string
 }
 interface Pv {
   id: string
@@ -52,8 +56,11 @@ const previews: Pv[] = [
       { name: "web", state: "running", public: true },
       { name: "api", state: "running", health: "healthy" },
       { name: "db", state: "running", health: "healthy", internal: true },
-      // Stopped since checkout takes its sessions from shop/main (T-19).
-      { name: "sessions-db", state: "exited", internal: true },
+      // Stopped since checkout takes its sessions from shop/main (T-19):
+      // the latest up didn't start it (T-20).
+      { name: "sessions-db", state: "exited", internal: true, leftover: "not started by the latest up" },
+      // A one-shot setup job the latest up ran to the end (T-20).
+      { name: "init-db", state: "exited", internal: true, done: true },
     ],
   },
   {
@@ -566,6 +573,7 @@ function status(p: Pv) {
     network: s.tcp ? `${s.name}:${s.tcp}` : undefined,
     link: p.state.startsWith("sleeping") ? "down" : "up",
     public: s.public,
+    done: s.done,
   })
   const own = p.services.filter((s) => !s.internal).map(svc)
   const fromShares = taken
@@ -592,7 +600,8 @@ function status(p: Pv) {
     services: [...own, ...fromShares],
     network_only: p.services
       .filter((s) => s.internal)
-      .map((s) => ({ name: s.name, container: `${name}-${s.name}-1`, state: s.state, health: s.health, url: "", link: "network only" })),
+      .map((s) => ({ name: s.name, container: `${name}-${s.name}-1`, state: s.state, health: s.health, url: "", link: "network only", done: s.done })),
+    leftovers: leftoversOf(p),
     volumes: [`${name}_data`, ...(p.services.some((s) => s.internal) ? [`${name}_db`] : [])],
     updated: ago(2 * 3_600_000),
     shares: taken.length ? shareMap : undefined,
@@ -611,6 +620,14 @@ function status(p: Pv) {
             ]
           : undefined,
   }
+}
+
+/** A preview's leftover containers (T-20), as the API sends them. */
+function leftoversOf(p: Pv) {
+  const name = `pv-${project(p)}-${slug(p)}`
+  const l =
+    p.state === "running" ? p.services.filter((s) => s.leftover).map((s) => ({ container: `${name}-${s.name}-1`, service: s.name, why: s.leftover ?? "" })) : []
+  return l.length ? l : undefined
 }
 
 function json(res: ServerResponse, code: number, v: unknown) {
@@ -1104,6 +1121,20 @@ async function handle(req: IncomingMessage, res: ServerResponse): Promise<boolea
       )
       return (json(res, 202, { activity: act.id, running: true }), true)
     }
+    // Remove leftover containers (T-20): each must still be one.
+    if (method === "POST" && rest === "leftovers") {
+      const b = JSON.parse((await readBody(req)) || "{}") as { containers?: string[] }
+      if (!b.containers?.length) return (json(res, 400, { error: "containers is required" }), true)
+      const left = leftoversOf(p) ?? []
+      const not = b.containers.find((c) => !left.some((l) => l.container === c))
+      if (not) return (json(res, 409, { error: `${not} isn't a leftover container of ${p.id} (any more)` }), true)
+      await new Promise((r) => setTimeout(r, 600))
+      p.services = p.services.filter((s) => !left.some((l) => l.service === s.name && b.containers?.includes(l.container)))
+      stale("previews", ["/api/previews", `/api/previews/${p.id}`, "/api/doctor"])
+      const n = b.containers.length
+      const msg = `removed ${n === 1 ? "1 leftover container" : `${n} leftover containers`} of ${p.id}: ${b.containers.join(", ")} (volumes kept)`
+      return (json(res, 200, { message: msg, activity: startAct("leftovers-remove", p.id, "app", 1, () => ({ message: msg })).id }), true)
+    }
     // One service at a time (T-19).
     const sv = rest ? /^services\/([^/]+)\/([^/]+)$/.exec(rest) : null
     if (method === "POST" && sv) {
@@ -1265,7 +1296,28 @@ let doctorChecked = Date.now() - 40_000
 function doctorReport(fresh: boolean) {
   if (fresh) doctorChecked = Date.now()
   const has = (id: string) => previews.some((p) => p.id === id)
-  type Touch = { id: string; detail: string; link?: string; command?: string; gone?: boolean }
+  type Touch = {
+    id: string
+    detail: string
+    link?: string
+    command?: string
+    gone?: boolean
+    leftovers?: { container: string; service: string; why: string }[]
+  }
+  const leftovers = previews.flatMap((p) => {
+    const l = leftoversOf(p)
+    if (!l) return []
+    const n = l.length
+    return [
+      {
+        id: p.id,
+        detail: `${n === 1 ? "1 leftover container" : `${n} leftover containers`}: ${l.map((x) => `${x.service} (${x.why})`).join(", ")}`,
+        link: `/p/${p.id}`,
+        command: `docker rm ${l.map((x) => x.container).join(" ")}`,
+        leftovers: l,
+      },
+    ]
+  })
   const listed: { cause: string; title: string; status: string; why: string; fix: string; command?: string; action?: string; previews: Touch[] }[] = [
     {
       cause: "hook-failed",
@@ -1311,6 +1363,15 @@ function doctorReport(fresh: boolean) {
             previews: [{ id: "pv-shop-old-cart", detail: "2 volumes · 1.6 GB", link: "/data?q=pv-shop-old-cart", gone: true }],
           },
         ]),
+    {
+      cause: "leftovers",
+      title: "Leftover containers",
+      status: "warn",
+      why: "Containers that failed, or that the latest up didn't start: nothing uses them. Removing one keeps its volumes; if its service is still in the compose files, the next up makes it again.",
+      fix: "Remove them (their volumes stay)",
+      action: "leftovers",
+      previews: leftovers,
+    },
     {
       cause: "untrusted",
       title: "Manifest changed since it was approved",

@@ -52,7 +52,7 @@ func TestBuildFindings(t *testing.T) {
 		return ""
 	}
 	trusted := func(p *state.Preview) (bool, bool) { return p.ID != "shop/search-v2", true }
-	fs := buildFindings(findingState(), stores, gone, trusted)
+	fs := buildFindings(findingState(), stores, gone, trusted, nil)
 
 	var lines []string
 	for _, f := range fs {
@@ -98,7 +98,7 @@ warn untrusted action=
 
 func TestBuildFindingsAllFine(t *testing.T) {
 	st := &state.State{Previews: map[string]*state.Preview{"a/b": {ID: "a/b", Status: "up"}}}
-	fs := buildFindings(st, nil, func(*state.Preview) string { return "" }, func(*state.Preview) (bool, bool) { return false, false })
+	fs := buildFindings(st, nil, func(*state.Preview) string { return "" }, func(*state.Preview) (bool, bool) { return false, false }, nil)
 	if fs == nil || len(fs) != 0 {
 		t.Errorf("findings %#v, want an empty list (a manifest that can't be read isn't 'untrusted')", fs)
 	}

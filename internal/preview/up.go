@@ -327,7 +327,7 @@ func (e *Env) Up(ctx context.Context, dir string, o UpOptions) (*UpResult, error
 			p.Joined = nil
 		}
 		if len(o.Only) == 0 {
-			p.Status, p.Error = "starting", ""
+			p.Status, p.Error, p.UpAt = "starting", "", now
 		}
 		p.Updated = now
 		return nil

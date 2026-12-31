@@ -35,3 +35,7 @@ describe("pillFor", () => {
     expect(pillFor("paused")).toEqual({ tone: "idle", word: "Paused", detail: "" })
   })
 })
+
+test("a finished one-shot job reads Done, green (T-20)", () => {
+  expect(pillFor("done")).toEqual({ tone: "ok", word: "Done", detail: "" })
+})

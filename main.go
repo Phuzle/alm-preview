@@ -11,6 +11,7 @@ import (
 	"io"
 	"os"
 	"os/signal"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -670,6 +671,30 @@ func printUp(res *preview.UpResult) {
 	}
 }
 
+// serviceState is a service's state for `pv status`: "done" for a one-shot
+// job the latest up ran to the end.
+func serviceState(ss preview.ServiceStatus) string {
+	if ss.Done {
+		return "done"
+	}
+	return ss.State
+}
+
+// otherStates is Others with "done" for finished one-shot jobs.
+func otherStates(s *preview.Status) []string {
+	out := slices.Clone(s.Others)
+	for _, n := range s.NetworkOnly {
+		if n.Done {
+			for i, o := range out {
+				if strings.HasPrefix(o, n.Container+" (") {
+					out[i] = n.Container + " (done)"
+				}
+			}
+		}
+	}
+	return out
+}
+
 func printStatus(s *preview.Status) {
 	fmt.Printf("%s  %s\n  folder   %s\n  branch   %s @ %s\n  compose  %s\n", s.ID, s.State, s.Dir, dash(s.Branch), dash(s.Commit), s.Compose)
 	if s.Current {
@@ -689,11 +714,14 @@ func printStatus(s *preview.Status) {
 		if u == "" {
 			u = "network only (" + ss.Network + ")"
 		}
-		fmt.Fprintf(w, "%s\t%s\t%s\t%s\t%s\t%s\n", name, ss.State, dash(ss.Health), dash(ss.HostPort), ss.Link, u)
+		fmt.Fprintf(w, "%s\t%s\t%s\t%s\t%s\t%s\n", name, serviceState(ss), dash(ss.Health), dash(ss.HostPort), ss.Link, u)
 	}
 	w.Flush()
 	if len(s.Others) > 0 {
-		fmt.Printf("\nother containers: %s\n", strings.Join(s.Others, ", "))
+		fmt.Printf("\nother containers: %s\n", strings.Join(otherStates(s), ", "))
+	}
+	if len(s.Leftovers) > 0 {
+		fmt.Printf("%s\n  remove them: %s (or Remove on the dashboard's preview page)\n", preview.LeftoverLine(s.Leftovers), preview.LeftoverCommand(s.Leftovers))
 	}
 	if len(s.Volumes) > 0 {
 		fmt.Printf("volumes: %s\n", strings.Join(s.Volumes, ", "))

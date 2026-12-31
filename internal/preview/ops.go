@@ -255,6 +255,9 @@ type ServiceStatus struct {
 	// Network is its name and port on Docker's network, for a service with
 	// no address: db:5432, or a shared one's alias.
 	Network string `json:"network,omitempty"`
+	// Done: a one-shot job (a database's setup) the latest up ran, exited
+	// 0. It finished fine: not stopped, not a problem.
+	Done bool `json:"done,omitempty"`
 }
 
 // Status is `pv status`.
@@ -273,6 +276,9 @@ type Status struct {
 	// NetworkOnly are those containers as services: no address, reached
 	// over the preview's own network only.
 	NetworkOnly []ServiceStatus `json:"network_only,omitempty"`
+	// Leftovers are containers nothing needs: they failed, or the latest
+	// up didn't start them. RemoveLeftovers removes them.
+	Leftovers []Leftover `json:"leftovers,omitempty"`
 	// Hooks are the manifest's hooks, with when on_create last ran to the
 	// end. HookRuns are their last runs, newest last (on_attach and
 	// on_detach for each consumer of its services).
@@ -350,6 +356,8 @@ func (e *Env) Status(ctx context.Context, key string) (*Status, error) {
 		s.Current, s.CurrentURL = true, naming.URL(pr.CurrentLink)
 	}
 	by := dock.ByService(cs)
+	s.Leftovers = leftoversOf(ctx, p, cs)
+	done := doneJobs(cs, s.Leftovers)
 	used := map[string]bool{}
 	for _, n := range p.ServiceNames() {
 		svc := p.Services[n]
@@ -359,7 +367,7 @@ func (e *Env) Status(ctx context.Context, key string) (*Status, error) {
 		}
 		if c, ok := by[svc.ComposeService]; ok {
 			used[c.Service] = true
-			ss.Container, ss.State, ss.Health = c.Name, c.State, c.Health
+			ss.Container, ss.State, ss.Health, ss.Done = c.Name, c.State, c.Health, done[c.Name]
 			if c.State == "running" {
 				ss.HostPort = e.hostPort(ctx, c, svc.ContainerPort)
 			}
@@ -384,7 +392,7 @@ func (e *Env) Status(ctx context.Context, key string) (*Status, error) {
 	for _, c := range cs {
 		if !used[c.Service] {
 			s.Others = append(s.Others, fmt.Sprintf("%s (%s)", c.Name, c.State))
-			s.NetworkOnly = append(s.NetworkOnly, ServiceStatus{Name: c.Service, Container: c.Name, State: c.State, Health: c.Health, Link: "network only"})
+			s.NetworkOnly = append(s.NetworkOnly, ServiceStatus{Name: c.Service, Container: c.Name, State: c.State, Health: c.Health, Link: "network only", Done: done[c.Name]})
 		}
 	}
 	s.Hooks, s.HookRuns = hooksOf(p), p.HookRuns

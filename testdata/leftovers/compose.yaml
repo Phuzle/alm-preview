@@ -1,0 +1,19 @@
+services:
+  web:
+    image: nginx:alpine
+    ports: ["${WEB_PORT:-8080}:80"]
+  # Like a database's setup job: runs to the end on every up.
+  init-ok:
+    image: nginx:alpine
+    entrypoint: ["sh", "-c", "exit 0"]
+    restart: "no"
+  init-bad:
+    image: nginx:alpine
+    entrypoint: ["sh", "-c", "exit 3"]
+    restart: "no"
+  # Only with --profile extra: an up without it doesn't start it again.
+  extra:
+    image: nginx:alpine
+    entrypoint: ["sh", "-c", "exit 0"]
+    restart: "no"
+    profiles: [extra]

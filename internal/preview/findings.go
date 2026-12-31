@@ -9,6 +9,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/phuzle/alm-preview/internal/dock"
 	"github.com/phuzle/alm-preview/internal/state"
 	"github.com/phuzle/alm-preview/internal/trust"
 )
@@ -23,7 +24,7 @@ type DoctorReport struct {
 
 // Finding is one cause of trouble and the previews it touches.
 type Finding struct {
-	Cause   string `json:"cause"` // hook-failed, port-taken, up-failed, folder-gone, orphan-data, untrusted
+	Cause   string `json:"cause"` // hook-failed, port-taken, up-failed, folder-gone, orphan-data, untrusted, leftovers
 	Title   string `json:"title"`
 	Status  string `json:"status"` // warn or fail
 	Why     string `json:"why"`
@@ -31,7 +32,8 @@ type Finding struct {
 	Command string `json:"command,omitempty"` // the command that fixes it, run in a terminal
 	// Action is what the dashboard can do about it with what the API
 	// already has: start (each preview), remove (each preview's remove
-	// page), data (the Data page).
+	// page), data (the Data page), leftovers (remove each preview's
+	// leftover containers).
 	Action   string  `json:"action,omitempty"`
 	Previews []Touch `json:"previews"`
 }
@@ -43,6 +45,8 @@ type Touch struct {
 	Link    string `json:"link,omitempty"`    // a dashboard path to look at
 	Command string `json:"command,omitempty"` // its own command, when it differs per preview
 	Gone    bool   `json:"gone,omitempty"`    // not a preview any more: nothing to link to
+	// Leftovers are the containers a "leftovers" row removes.
+	Leftovers []Leftover `json:"leftovers,omitempty"`
 }
 
 // DoctorReport is the Doctor page's report. With a cache it is computed
@@ -78,14 +82,36 @@ func (e *Env) buildReport(ctx context.Context) (*DoctorReport, error) {
 	}
 	return &DoctorReport{
 		Machine:  machine,
-		Findings: buildFindings(st, stores.Stores, GCReason, trusted),
+		Findings: buildFindings(st, stores.Stores, GCReason, trusted, e.allLeftovers(ctx, st)),
 		Checked:  time.Now(),
 	}, nil
 }
 
 var portTaken = regexp.MustCompile(`(?i)port is already allocated|address already in use`)
 
-func buildFindings(st *state.State, stores []Store, gone func(*state.Preview) string, trusted func(*state.Preview) (bool, bool)) []Finding {
+// allLeftovers is each up preview's leftover containers, from one docker
+// ps (the cache's) and a docker inspect per preview with stopped ones.
+func (e *Env) allLeftovers(ctx context.Context, st *state.State) map[string][]Leftover {
+	var all map[string][]dock.Container
+	var err error
+	if e.Cache != nil {
+		all, err = e.Cache.containers(ctx, false)
+	} else {
+		all, err = dock.All(ctx)
+	}
+	if err != nil {
+		return nil
+	}
+	out := map[string][]Leftover{}
+	for _, p := range st.Sorted("") {
+		if l := leftoversOf(ctx, p, all[p.ComposeProject]); len(l) > 0 {
+			out[p.ID] = l
+		}
+	}
+	return out
+}
+
+func buildFindings(st *state.State, stores []Store, gone func(*state.Preview) string, trusted func(*state.Preview) (bool, bool), leftovers map[string][]Leftover) []Finding {
 	f := map[string]*Finding{}
 	touch := func(cause string, t Touch) {
 		x := f[cause]
@@ -145,6 +171,9 @@ func buildFindings(st *state.State, stores []Store, gone func(*state.Preview) st
 				}
 				touch("up-failed", Touch{ID: p.ID, Detail: line, Link: "/p/" + p.ID + "/logs"})
 			}
+		}
+		if l := leftovers[p.ID]; len(l) > 0 {
+			touch("leftovers", Touch{ID: p.ID, Detail: leftoverDetail(l), Link: "/p/" + p.ID, Command: LeftoverCommand(l), Leftovers: l})
 		}
 		if ok, known := trusted(p); known && !ok {
 			touch("untrusted", Touch{ID: p.ID, Detail: "its manifest changed since it was approved", Command: "alm pv trust " + p.Dir})
@@ -213,6 +242,10 @@ func newFinding(cause string) *Finding {
 		return &Finding{Cause: cause, Title: "Folder or branch gone", Status: "warn",
 			Why: "The checkout it came from was deleted or its branch removed; it can't come up again.",
 			Fix: "Remove it (gc removes them all, data included)", Command: "alm pv gc", Action: "remove"}
+	case "leftovers":
+		return &Finding{Cause: cause, Title: "Leftover containers", Status: "warn",
+			Why: "Containers that failed, or that the latest up didn't start: nothing uses them. Removing one keeps its volumes; if its service is still in the compose files, the next up makes it again.",
+			Fix: "Remove them (their volumes stay)", Action: "leftovers"}
 	case "orphan-data":
 		return &Finding{Cause: cause, Title: "Data nobody owns", Status: "warn",
 			Why: "Volumes left by previews that are gone take disk space, and no remove will delete them.",

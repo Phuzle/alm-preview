@@ -110,3 +110,9 @@ test("data-delete names the volume", () => {
   expect(action({ kind: "data-delete", outcome: "failed" })).toBe("Couldn't delete volume")
   expect(kindLabel("data-delete")).toBe("Delete data")
 })
+
+test("leftovers-remove names the preview (T-20)", () => {
+  expect(words({ kind: "leftovers-remove", target: "shop/checkout", outcome: "ok" })).toBe("Removed leftover containers of shop/checkout")
+  expect(action({ kind: "leftovers-remove", outcome: "running" })).toBe("Removing leftover containers")
+  expect(kindLabel("leftovers-remove")).toBe("Remove leftovers")
+})
