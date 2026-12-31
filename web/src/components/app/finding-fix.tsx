@@ -55,6 +55,21 @@ export function FindingFix({ f, t, act, wordy }: { f: Finding; t: Touch; act: Ac
   return null
 }
 
+/** Restart a preview that is broken without a Doctor finding (a crashed or
+ * unhealthy service): the Overview's card and Doctor's "Broken" rows. */
+export function RestartBroken({ id, act }: { id: string; act: Act }) {
+  return (
+    <button
+      type="button"
+      className="btn h-8 px-3 text-[13px]"
+      disabled={act.busy !== ""}
+      onClick={() => void act.run(id, "restart", "Restarting").then(recheck)}
+    >
+      Restart
+    </button>
+  )
+}
+
 /** Delete the volumes a "Data nobody owns" row stands for (T-21). */
 function DeleteOrphans({ t, wordy }: { t: Touch; wordy?: boolean }) {
   const list = useApi<StoreList>("/api/data")

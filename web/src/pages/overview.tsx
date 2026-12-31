@@ -4,7 +4,7 @@
 
 import { ArrowRight, Check } from "lucide-react"
 import { DataTable, RowHead, RowLink, Td, Th, Tr } from "@/components/app/data-table"
-import { FindingFix, type Act } from "@/components/app/finding-fix"
+import { FindingFix, RestartBroken, type Act } from "@/components/app/finding-fix"
 import { PageHeader, Panel, Pill, RefPill, Section } from "@/components/app/parts"
 import { Link } from "@/components/app/router"
 import { StateDot } from "@/components/app/state"
@@ -16,7 +16,6 @@ import type { DoctorReport } from "@/lib/doctor"
 import { memText, projects, recent, totalMemory } from "@/lib/overview"
 import { anyBroken, fixable, problems, type Problem } from "@/lib/problems"
 import { useApi } from "@/lib/query"
-import { recheck } from "@/lib/recheck"
 import { classify } from "@/lib/states"
 import { useNow } from "@/lib/use-now"
 import { usePreviewAction } from "@/lib/use-preview-action"
@@ -182,17 +181,7 @@ function Name({ p }: { p: Problem }) {
  * Doctor doesn't name, else a link to where to look. */
 function Fix({ p, act }: { p: Problem; act: Act }) {
   if (p.finding && p.touch && fixable(p.finding, p.touch)) return <FindingFix f={p.finding} t={p.touch} act={act} wordy />
-  if (p.row)
-    return (
-      <button
-        type="button"
-        className="btn h-8 px-3 text-[13px]"
-        disabled={act.busy !== ""}
-        onClick={() => void act.run(p.row!.id, "restart", "Restarting").then(recheck)}
-      >
-        Restart
-      </button>
-    )
+  if (p.row) return <RestartBroken id={p.row.id} act={act} />
   return (
     <Link to={p.touch?.link ?? "/doctor"} className="btn h-8 px-3 text-[13px] no-underline">
       Look
