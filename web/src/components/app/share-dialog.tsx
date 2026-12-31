@@ -110,8 +110,8 @@ export function ShareDialog({
           <Skeleton className="h-20 rounded-lg" />
         ) : choices.length === 0 ? (
           <p className="m-0 text-sm text-muted-foreground">
-            No other preview offers a shareable service that's up and awake. A service is shareable with <code className="font-mono">shareable: true</code> in its
-            preview's manifest.
+            No other preview offers a shareable service that's up and awake. A service is shareable with <code className="font-mono">shareable: true</code> in
+            its preview's manifest.
           </p>
         ) : (
           <div role="radiogroup" aria-label="Shared services" className="flex max-h-56 flex-col gap-1 overflow-auto">

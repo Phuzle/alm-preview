@@ -20,7 +20,10 @@ const running = (state: string) => state === "running" || state === "restarting"
  * one restarted or stopped. Start and the rest do nothing while the
  * preview is asleep or down: it says why. Any of its own can be switched
  * to a shared one (an up, which also brings it up). */
-export function serviceMenu(st: Pick<Status, "state" | "shares"> & Partial<Pick<Status, "network_only">>, s: Pick<ServiceStatus, "name" | "state">): MenuItem[] {
+export function serviceMenu(
+  st: Pick<Status, "state" | "shares"> & Partial<Pick<Status, "network_only">>,
+  s: Pick<ServiceStatus, "name" | "state">,
+): MenuItem[] {
   const sh = st.shares?.[s.name]
   if (sh) {
     const service = sh.provider_service || s.name
