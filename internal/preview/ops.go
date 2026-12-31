@@ -7,6 +7,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"time"
 
@@ -86,7 +87,7 @@ func (e *Env) List(ctx context.Context, project string, memory bool) ([]Row, err
 			r.Branch, r.Commit = e.gitInfo(p.Dir)
 		}
 		r.State = stateWord(p, containersOf[p.ID])
-		r.ServicesUp, r.ServicesTotal = countServices(containersOf[p.ID])
+		r.ServicesUp, r.ServicesTotal = countServices(containersOf[p.ID], doneJobs(containersOf[p.ID], e.listLeftovers(ctx, p, containersOf[p.ID])))
 		if failing(r.State) {
 			r.Trouble = trouble(containersOf[p.ID])
 		}
@@ -108,15 +109,26 @@ func (e *Env) List(ctx context.Context, project string, memory bool) ([]Row, err
 	return rows, nil
 }
 
-// countServices: running containers, and all of them but finished
-// one-shot jobs while something runs (like summarise).
-func countServices(cs []dock.Container) (up, total int) {
+// listLeftovers is p's leftovers for the list's count, read only when a
+// finished job could be one (an exited-0 container of a preview that is
+// up): that's the one docker inspect the count needs.
+func (e *Env) listLeftovers(ctx context.Context, p *state.Preview, cs []dock.Container) []Leftover {
+	if p.Status != "up" || !slices.ContainsFunc(cs, dock.Container.Finished) {
+		return nil
+	}
+	return leftoversOf(ctx, p, cs)
+}
+
+// countServices: running containers, and all of them but the done one-shot
+// jobs (doneJobs: exited 0, not left over) while something runs (like
+// summarise).
+func countServices(cs []dock.Container, done map[string]bool) (up, total int) {
 	finished := 0
 	for _, c := range cs {
 		if c.State == "running" {
 			up++
 		}
-		if c.Finished() {
+		if done[c.Name] {
 			finished++
 		}
 	}
@@ -258,6 +270,9 @@ type ServiceStatus struct {
 	// Done: a one-shot job (a database's setup) the latest up ran, exited
 	// 0. It finished fine: not stopped, not a problem.
 	Done bool `json:"done,omitempty"`
+	// Failed: a manifest service of a preview that is up crashed, "exited
+	// 1". Start or Restart it; it's not a leftover to remove.
+	Failed string `json:"failed,omitempty"`
 }
 
 // Status is `pv status`.
@@ -358,6 +373,7 @@ func (e *Env) Status(ctx context.Context, key string) (*Status, error) {
 	by := dock.ByService(cs)
 	s.Leftovers = leftoversOf(ctx, p, cs)
 	done := doneJobs(cs, s.Leftovers)
+	failed := failedServices(p, cs, s.Leftovers)
 	used := map[string]bool{}
 	for _, n := range p.ServiceNames() {
 		svc := p.Services[n]
@@ -367,7 +383,7 @@ func (e *Env) Status(ctx context.Context, key string) (*Status, error) {
 		}
 		if c, ok := by[svc.ComposeService]; ok {
 			used[c.Service] = true
-			ss.Container, ss.State, ss.Health, ss.Done = c.Name, c.State, c.Health, done[c.Name]
+			ss.Container, ss.State, ss.Health, ss.Done, ss.Failed = c.Name, c.State, c.Health, done[c.Name], failed[c.Name]
 			if c.State == "running" {
 				ss.HostPort = e.hostPort(ctx, c, svc.ContainerPort)
 			}

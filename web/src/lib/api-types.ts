@@ -260,6 +260,7 @@ export interface ServiceStatus {
   public?: boolean
   network?: string
   done?: boolean
+  failed?: string
 }
 
 export interface SessionInfo {

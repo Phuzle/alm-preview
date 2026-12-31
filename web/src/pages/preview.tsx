@@ -66,6 +66,7 @@ function useAction(id: string) {
 /** A service's health or state as one word for its pill. */
 function healthOf(s: ServiceStatus): string {
   if (s.done) return "done"
+  if (s.failed) return `failed (${s.failed})` // a manifest service that crashed (T-20)
   if (s.state === "running" && s.health && s.health !== "none") return s.health
   return s.state
 }
@@ -231,7 +232,14 @@ export default function PreviewPage({ project, slug, tab }: { project: string; s
   const users = st ? usersOf(st) : []
   const uses = st ? usesOf(st) : []
   const logServices = useMemo(
-    () => [...(st?.services ?? []), ...(st?.network_only ?? [])].map((s) => ({ name: s.name, state: unknown ? "" : s.state, health: s.health, done: s.done })),
+    () =>
+      [...(st?.services ?? []), ...(st?.network_only ?? [])].map((s) => ({
+        name: s.name,
+        state: unknown ? "" : s.state,
+        health: s.health,
+        done: s.done,
+        failed: s.failed,
+      })),
     [st, unknown],
   )
   const verbs: Record<Action, string> = { restart: "Restarting", sleep: "Putting to sleep", stop: "Stopping" }
