@@ -1,6 +1,6 @@
 import { expect, test } from "bun:test"
 import type { Attachment, Share } from "./api-types"
-import { confirmFor, providerOf, since, usersOf, usesOf } from "./preview-page"
+import { confirmFor, providerOf, since, addressConfirm, usersOf, usesOf } from "./preview-page"
 
 const share = (provider: string): Share => ({ provider, provider_service: "x", alias: "", port: 1, host: "", stub: "forwarder" })
 const att = (consumer: string, hook_error?: string): Attachment => ({
@@ -41,4 +41,13 @@ test("since", () => {
   expect(since("2026-12-29T11:55:00Z", now)).toBe("5 min")
   expect(since("2026-12-26T12:00:00Z", now)).toBe("3 d")
   expect(since(undefined, now)).toBe("")
+})
+
+test("use this one says which address moves, and from where", () => {
+  expect(addressConfirm({ id: "shop/b", project_host: "shop.localhost", project_holder: "shop/a" })).toEqual({
+    title: "Point shop.localhost at shop/b?",
+    body: "It moves from shop/a, which keeps running at its own address.",
+    button: "Use this one",
+  })
+  expect(addressConfirm({ id: "shop/b", project_host: "shop.localhost" }).body).toBe("Nobody holds it now.")
 })

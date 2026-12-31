@@ -43,3 +43,16 @@ export function since(iso: string | undefined, now = Date.now()): string {
   if (s < 86400) return `${Math.floor(s / 3600)} h`
   return `${Math.floor(s / 86400)} d`
 }
+
+/**
+ * The confirm for Use this one (T-25): which address moves, from which
+ * preview, to this one.
+ */
+export function addressConfirm(st: Pick<Status, "id" | "project_host" | "project_holder">): { title: string; body: string; button: string } {
+  const host = st.project_host
+  return {
+    title: `Point ${host} at ${st.id}?`,
+    body: st.project_holder ? `It moves from ${st.project_holder}, which keeps running at its own address.` : "Nobody holds it now.",
+    button: "Use this one",
+  }
+}

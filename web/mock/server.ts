@@ -518,6 +518,19 @@ function troubleOf(p: Pv): string | undefined {
   return p.error
 }
 
+// The preview PROJECT.localhost shows, as the Routing page has it (T-25).
+function holderOf(p: Pv): string | undefined {
+  return hostRows().find((h) => h.current && h.project === project(p))?.id
+}
+
+// Why Use can't point the project's address at p, as the real API says it.
+function whyNotUse(p: Pv): string | undefined {
+  const pub = p.services.find((s) => s.public)
+  if (!pub) return "It has no public service: its manifest marks none `public: true`"
+  if (pub.state === "missing") return `It has no ${pub.name} container: start it first`
+  return undefined
+}
+
 function status(p: Pv) {
   const name = `pv-${project(p)}-${slug(p)}`
   // What it takes from other previews, and who takes from it (from `shares`).
@@ -587,8 +600,11 @@ function status(p: Pv) {
     compose_project: name,
     state: p.state,
     error: p.error,
-    current: !!p.current,
-    current_url: p.current ? `https://${project(p)}.localhost` : undefined,
+    current: holderOf(p) === p.id,
+    current_url: holderOf(p) === p.id ? `https://${project(p)}.localhost` : undefined,
+    project_host: `${project(p)}.localhost`,
+    project_holder: holderOf(p),
+    use_why: holderOf(p) === p.id ? undefined : whyNotUse(p),
     services: [...own, ...fromShares],
     network_only: p.services
       .filter((s) => s.internal)
@@ -1135,6 +1151,16 @@ async function handle(req: IncomingMessage, res: ServerResponse): Promise<boolea
         }),
         true
       )
+    }
+    if (method === "POST" && rest === "use") {
+      const why = whyNotUse(p)
+      if (why) return (json(res, 400, { error: why }), true)
+      const was = holderOf(p)
+      for (const x of previews) if (project(x) === project(p)) x.current = x.id === p.id
+      const msg = `https://${project(p)}.localhost → ${p.id} (${p.services.find((s) => s.public)?.name})`
+      const act = startAct("use", p.id, "app", 1, () => ({ message: msg }))
+      stale("previews", ["/api/previews", `/api/previews/${p.id}`, ...(was ? [`/api/previews/${was}`] : [])])
+      return (json(res, 200, { message: msg, activity: act.id }), true)
     }
     if (method === "POST" && rest) {
       const action = rest
