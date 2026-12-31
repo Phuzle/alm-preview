@@ -82,14 +82,6 @@ export default function SharedServicePage({ provider, service }: { provider: str
       // The network name is a fact of its own, just after.
       value: <Address url={s.url} />,
     },
-    {
-      label: "Provided by",
-      value: (
-        <Link to={pagePath(provider)} className="link">
-          {provider}
-        </Link>
-      ),
-    },
     { label: "Network name", mono: true, value: s.alias ? (s.port ? `${s.alias}:${s.port}` : s.alias) : "—" },
     {
       label: "on_attach",
@@ -141,7 +133,7 @@ export default function SharedServicePage({ provider, service }: { provider: str
           <DataTable label="Used by" minWidth={640}>
             <thead>
               <tr>
-                <Th width="40%">Used by</Th>
+                <Th width="40%">Preview</Th>
                 <Th width="18%">State</Th>
                 <Th width="30%">Hook</Th>
                 <Th width="12%" align="right" />
@@ -223,7 +215,7 @@ export default function SharedServicePage({ provider, service }: { provider: str
         <DataTable label={`Also from ${provider}`} size="sm" minWidth={640}>
           <thead>
             <tr>
-              <Th width="40%">Also from {provider}</Th>
+              <Th width="40%">Its other services</Th>
               <Th width="20%">State</Th>
               <Th width="40%">Address</Th>
             </tr>

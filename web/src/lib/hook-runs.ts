@@ -20,6 +20,51 @@ export function runsByHook(hooks: HookInfo[] | undefined, runs: HookRun[] | unde
 
 const newest = (rs: HookRun[] | undefined) => (rs ?? []).slice().sort((a, b) => b.started.localeCompare(a.started))
 
+/** Runs one attach or detach made: the same hook for the same consumer,
+ * each for another service, started within a minute of each other. The
+ * consumer is named once for all of them. */
+export type Batch = { id: string; for?: string; started: string; runs: HookRun[] }
+
+const WITHIN_MS = 60_000
+
+/** Groups runs (newest first, as runsByHook gives them) into batches. A
+ * run with no consumer, or a second run for a service already in the
+ * batch, starts a new one. */
+export function batches(runs: HookRun[]): Batch[] {
+  const out: Batch[] = []
+  for (const r of runs) {
+    const b = out[out.length - 1]
+    const last = b?.runs[b.runs.length - 1]
+    if (
+      b &&
+      last &&
+      r.for &&
+      b.for === r.for &&
+      last.hook === r.hook &&
+      !b.runs.some((x) => x.service === r.service) &&
+      Math.abs(Date.parse(last.started) - Date.parse(r.started)) <= WITHIN_MS
+    ) {
+      b.runs.push(r)
+      continue
+    }
+    out.push({ id: r.id, for: r.for, started: r.started, runs: [r] })
+  }
+  return out
+}
+
+/** A batch's result: the run's own when it has one, else Done or how many
+ * failed. */
+export function batchResult(b: Batch): { tone: Tone; word: string } {
+  if (b.runs.length === 1) return resultOf(b.runs[0])
+  const failed = b.runs.filter((r) => resultOf(r).tone !== "ok").length
+  return failed ? { tone: "bad", word: `${failed} failed` } : { tone: "ok", word: "Done" }
+}
+
+/** The batch a run belongs to, for a link to one run. */
+export function batchOf(bs: Batch[], run: string | null): Batch | undefined {
+  return run ? bs.find((b) => b.runs.some((r) => r.id === run)) : undefined
+}
+
 /** The run's result as a pill: done, the exit code, or why it had none. */
 export function resultOf(r: Pick<HookRun, "exit" | "error">): { tone: Tone; word: string } {
   if (r.exit === 0 && !r.error) return { tone: "ok", word: "Done" }

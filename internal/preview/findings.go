@@ -109,6 +109,14 @@ func buildFindings(st *state.State, stores []Store, gone func(*state.Preview) st
 		if down {
 			continue
 		}
+		// One row per consumer and hook: a consumer whose attach failed for
+		// six services is named once, with the six.
+		type fails struct {
+			who  string
+			runs []state.HookRun
+		}
+		var groups []*fails
+		byKey := map[string]*fails{}
 		for _, r := range lastRuns(p.HookRuns) {
 			if r.Exit == 0 {
 				continue
@@ -117,7 +125,15 @@ func buildFindings(st *state.State, stores []Store, gone func(*state.Preview) st
 			if r.For != "" {
 				who = r.For
 			}
-			touch("hook-failed", Touch{ID: who, Detail: runLine(p.ID, r), Link: runLink(p.ID, r.ID), Gone: st.Previews[who] == nil})
+			k := who + "\x00" + r.Hook
+			if byKey[k] == nil {
+				byKey[k] = &fails{who: who}
+				groups = append(groups, byKey[k])
+			}
+			byKey[k].runs = append(byKey[k].runs, r)
+		}
+		for _, g := range groups {
+			touch("hook-failed", Touch{ID: g.who, Detail: runsLine(p.ID, g.runs), Link: runLink(p.ID, g.runs[0].ID), Gone: st.Previews[g.who] == nil})
 		}
 		if p.Status == "failed" {
 			line := firstLine(p.Error)
@@ -229,6 +245,11 @@ func runLine(owner string, r state.HookRun) string {
 	if r.For != "" {
 		what = fmt.Sprintf("%s of %s on %s", r.Hook, r.Service, owner)
 	}
+	return what + ": " + runWhy(r)
+}
+
+// runWhy is "exit 22 (401 Unauthorized)" or "didn't finish".
+func runWhy(r state.HookRun) string {
 	why := fmt.Sprintf("exit %d", r.Exit)
 	if r.Exit < 0 {
 		why = "didn't finish"
@@ -236,7 +257,35 @@ func runLine(owner string, r state.HookRun) string {
 	if e := firstLine(r.Error); e != "" {
 		why += " (" + e + ")"
 	}
-	return what + ": " + why
+	return why
+}
+
+// runsLine is runLine for one hook's failed runs, each for another
+// service of the same consumer: "on_attach of keycloak and vault on
+// sso/main: exit 22 (401 Unauthorized)".
+func runsLine(owner string, runs []state.HookRun) string {
+	if len(runs) == 1 || runs[0].For == "" {
+		return runLine(owner, runs[0])
+	}
+	var svcs, whys []string
+	for _, r := range runs {
+		svcs = append(svcs, r.Service)
+		whys = append(whys, runWhy(r))
+	}
+	if len(uniq(whys)) == 1 {
+		return fmt.Sprintf("%s of %s on %s: %s", runs[0].Hook, andList(svcs), owner, whys[0])
+	}
+	var parts []string
+	for _, why := range uniq(whys) {
+		var these []string
+		for i := range runs {
+			if whys[i] == why {
+				these = append(these, svcs[i])
+			}
+		}
+		parts = append(parts, why+" for "+andList(these))
+	}
+	return fmt.Sprintf("%s on %s: %s", runs[0].Hook, owner, strings.Join(parts, "; "))
 }
 
 func runLink(owner, run string) string { return "/p/" + owner + "/hooks?run=" + url.QueryEscape(run) }

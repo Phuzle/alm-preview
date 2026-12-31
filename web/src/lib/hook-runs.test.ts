@@ -1,6 +1,6 @@
 import { expect, test } from "bun:test"
 import type { HookRun } from "./api-types"
-import { durationText, resultOf, runPath, runsByHook, whenItRuns } from "./hook-runs"
+import { batchOf, batchResult, batches, durationText, resultOf, runPath, runsByHook, whenItRuns } from "./hook-runs"
 
 const run = (o: Partial<HookRun>): HookRun => ({ id: "x", hook: "on_attach", started: "2026-12-29T09:00:00.000Z", duration_ms: 100, exit: 0, ...o })
 
@@ -50,4 +50,38 @@ test("runPath", () => {
 test("whenItRuns says something for each hook", () => {
   for (const h of ["on_create", "on_attach", "on_detach", "on_purge"]) expect(whenItRuns(h)).not.toBe("")
   expect(whenItRuns("other")).toBe("")
+})
+
+test("batches: one attach of six services is one row naming the consumer once", () => {
+  const six = ["vault", "search", "postgres", "mongo", "keycloak", "clickhouse"]
+  const at = (min: number, sec: number) => `2026-12-31T09:${String(min).padStart(2, "0")}:${String(sec).padStart(2, "0")}.000Z`
+  // Newest first: two attaches an hour apart, then a run for another consumer.
+  const runs = [
+    ...six.map((s, i) => run({ id: `b${i}`, for: "shop/checkout", service: s, started: at(59, 10 - i) })),
+    ...six.map((s, i) => run({ id: `a${i}`, for: "shop/checkout", service: s, started: at(0, 10 - i), exit: s === "keycloak" ? 22 : 0 })),
+    run({ id: "c", for: "docs-site/main", service: "postgres", started: at(0, 1) }),
+  ]
+  const bs = batches(runs)
+  expect(bs.map((b) => [b.for, b.runs.length])).toEqual([
+    ["shop/checkout", 6],
+    ["shop/checkout", 6],
+    ["docs-site/main", 1],
+  ])
+  expect(batchResult(bs[0])).toEqual({ tone: "ok", word: "Done" })
+  expect(batchResult(bs[1])).toEqual({ tone: "bad", word: "1 failed" })
+  expect(batchResult(bs[2])).toEqual({ tone: "ok", word: "Done" })
+  expect(batchOf(bs, "a4")?.id).toBe("a0")
+  expect(batchOf(bs, null)).toBeUndefined()
+})
+
+test("batches: a service again, another consumer, or a run without one start a new row", () => {
+  const bs = batches([
+    run({ id: "1", for: "shop/a", service: "pg", started: "2026-12-31T09:00:05.000Z" }),
+    run({ id: "2", for: "shop/a", service: "pg", started: "2026-12-31T09:00:04.000Z" }),
+    run({ id: "3", for: "shop/b", service: "pg", started: "2026-12-31T09:00:03.000Z" }),
+    run({ id: "4", hook: "on_create", started: "2026-12-31T09:00:02.000Z" }),
+    run({ id: "5", hook: "on_create", started: "2026-12-31T09:00:01.000Z" }),
+  ])
+  expect(bs.map((b) => b.runs.map((r) => r.id))).toEqual([["1"], ["2"], ["3"], ["4"], ["5"]])
+  expect(batchResult(bs[0])).toEqual(resultOf(bs[0].runs[0]))
 })
