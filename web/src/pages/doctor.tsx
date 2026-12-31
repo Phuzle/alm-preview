@@ -1,8 +1,9 @@
-import { Check, Copy, RotateCw } from "lucide-react"
+import { Check, RotateCw } from "lucide-react"
 import { useState } from "react"
 import { toast } from "sonner"
 import { DataTable, RowHead, RowLink, Td, Th, Tr } from "@/components/app/data-table"
-import { IconButton, PageHeader, Panel, Pill, Section } from "@/components/app/parts"
+import { DeleteData } from "@/components/app/delete-data"
+import { CopyCommand, IconButton, PageHeader, Panel, Pill, Section } from "@/components/app/parts"
 import { Link } from "@/components/app/router"
 import { Skeleton } from "@/components/ui/skeleton"
 import { apiGet, pagePath } from "@/lib/api"
@@ -11,6 +12,7 @@ import type { Tone } from "@/lib/pill"
 import { since } from "@/lib/preview-page"
 import { queryClient, useApi } from "@/lib/query"
 import { useRouter } from "@/lib/router-context"
+import { orphansOf, type StoreList } from "@/lib/stores"
 import { usePreviewAction } from "@/lib/use-preview-action"
 import { cn } from "@/lib/utils"
 
@@ -132,24 +134,6 @@ function Machine({ checks }: { checks: MachineCheck[] }) {
   )
 }
 
-function CopyCommand({ command }: { command: string }) {
-  return (
-    <span className="inline-flex max-w-full min-w-0 items-center gap-1 rounded-lg bg-foreground/5 py-0.5 pr-0.5 pl-2.5 font-mono text-[12.5px]">
-      <span className="truncate">{command}</span>
-      <IconButton
-        label={`Copy ${command}`}
-        className="size-7 shrink-0"
-        onClick={() => {
-          void navigator.clipboard?.writeText(command)
-          toast.success("Copied")
-        }}
-      >
-        <Copy />
-      </IconButton>
-    </span>
-  )
-}
-
 /** The finding's fix: what to do, its command, and Open Data. Start and
  * Remove are on each preview's row. */
 function Fix({ f }: { f: Finding }) {
@@ -175,6 +159,7 @@ function PreviewName({ t }: { t: Touch }) {
 
 /** What the dashboard can do for one preview a finding touches. */
 function RowAction({ f, t, act }: { f: Finding; t: Touch; act: Act }) {
+  if (f.cause === "orphan-data") return <DeleteOrphans t={t} />
   if (t.gone) return null
   if (f.action === "start")
     return (
@@ -189,6 +174,14 @@ function RowAction({ f, t, act }: { f: Finding; t: Touch; act: Act }) {
       </Link>
     )
   return null
+}
+
+/** Delete the volumes a "Data nobody owns" row stands for (T-21). */
+function DeleteOrphans({ t }: { t: Touch }) {
+  const list = useApi<StoreList>("/api/data")
+  const stores = orphansOf(list.data?.stores, t.link)
+  if (stores.length === 0) return null
+  return <DeleteData stores={stores} look="small" />
 }
 
 /** By cause (the default): a card per cause: its fix, then the previews

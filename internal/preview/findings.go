@@ -216,7 +216,7 @@ func newFinding(cause string) *Finding {
 	case "orphan-data":
 		return &Finding{Cause: cause, Title: "Data nobody owns", Status: "warn",
 			Why: "Volumes left by previews that are gone take disk space, and no remove will delete them.",
-			Fix: "Look at them on the Data page, then delete what you don't need", Action: "data"}
+			Fix: "Delete what you don't need, here or on the Data page", Action: "data"}
 	default:
 		return &Finding{Cause: "untrusted", Title: "Manifest changed since it was approved", Status: "warn",
 			Why: "Its manifest's start, env, hooks or overrides changed; until it's approved again, up refuses and hooks don't run.",

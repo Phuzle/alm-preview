@@ -20,6 +20,8 @@ const verbs: Record<string, [running: string, done: string, failed: string]> = {
   "service-stop": ["Stopping", "Stopped", "Couldn't stop"],
   "service-restart": ["Restarting", "Restarted", "Couldn't restart"],
   "service-remove": ["Removing", "Removed", "Couldn't remove"],
+  // Its target is the volume (T-21).
+  "data-delete": ["Deleting volume", "Deleted volume", "Couldn't delete volume"],
 }
 
 /** What a service action acted on: "api", or "sessions-db's container". */
@@ -110,6 +112,7 @@ export function action(a: Pick<Activity, "kind" | "outcome" | "title">): string 
 /** A kind as a filter choice: "Wake", "Shared service: restart". */
 export function kindLabel(kind: string): string {
   if (kind.startsWith("service-")) return `One service: ${kind.slice(8)}`
+  if (kind === "data-delete") return "Delete data"
   const shared = kind.startsWith("shared-") ? kind.slice(7) : kind === "shared" ? "change" : ""
   const word = shared || kind
   const label = word === "use" ? "Switch" : word.charAt(0).toUpperCase() + word.slice(1)

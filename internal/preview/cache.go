@@ -2,6 +2,7 @@ package preview
 
 import (
 	"context"
+	"slices"
 	"sync"
 	"time"
 
@@ -326,6 +327,15 @@ func (c *Cache) volumes() ([]dock.VolumeInfo, time.Time) {
 		}()
 	}
 	return c.volList, c.volAt
+}
+
+// ForgetVolume drops a volume just deleted from the last list read, and
+// marks the list stale so the next read checks with Docker.
+func (c *Cache) ForgetVolume(name string) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	c.volList = slices.DeleteFunc(slices.Clone(c.volList), func(v dock.VolumeInfo) bool { return v.Name == name })
+	c.volStale = true
 }
 
 // doctor returns the last report, and starts a new one in the background
