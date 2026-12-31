@@ -47,8 +47,7 @@ func (e *Env) wakePort() int {
 // running.
 var ErrNoWaker = errors.New("the API service isn't running, so nothing would wake the preview: use `alm pv stop` instead, or see `alm plugins ls`")
 
-// whyAwake says why p mustn't sleep, or "": traffic that doesn't pass its
-// hostnames couldn't wake it.
+// wiredVerb is " is" for one preview, " are" for more.
 func wiredVerb(n int) string {
 	if n == 1 {
 		return " is"
@@ -56,6 +55,8 @@ func wiredVerb(n int) string {
 	return " are"
 }
 
+// whyAwake says why p mustn't sleep, or "": traffic that doesn't pass its
+// hostnames couldn't wake it.
 func whyAwake(st *state.State, p *state.Preview) string {
 	uses := GroupUses(st.Consumers(p.ID), func(a state.Attachment) bool {
 		q := st.Previews[a.Consumer]
@@ -66,7 +67,10 @@ func whyAwake(st *state.State, p *state.Preview) string {
 		for _, u := range uses {
 			said = append(said, u.Sentence())
 		}
-		return strings.Join(said, "; ") + " over Docker's network, which wouldn't wake it"
+		if len(said) == 1 {
+			return said[0] + " over Docker's network, which wouldn't wake it"
+		}
+		return "previews use it over Docker's network, which wouldn't wake it: " + strings.Join(said, "; ")
 	}
 	var wired []string
 	for _, q := range st.Sorted("") {

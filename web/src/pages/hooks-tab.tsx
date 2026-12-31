@@ -35,7 +35,7 @@ export function HooksTab({ st }: { st: Status }) {
           <Section
             key={g.hook}
             title={g.hook}
-            count={g.runs.length || undefined}
+            count={rows.length || undefined}
             actions={
               g.run ? (
                 <span className="max-w-[420px] truncate font-mono text-xs text-muted-foreground" title={g.run}>

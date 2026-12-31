@@ -38,7 +38,7 @@ func TestUsedByNamesEachConsumerOnce(t *testing.T) {
 func TestWhyAwakeNamesEachConsumerOnce(t *testing.T) {
 	st := usesState()
 	got := whyAwake(st, st.Previews["sso/main"])
-	want := "docs-site/main uses postgres; shop/checkout uses clickhouse, keycloak, mongo, postgres, search and vault over Docker's network, which wouldn't wake it"
+	want := "previews use it over Docker's network, which wouldn't wake it: docs-site/main uses postgres; shop/checkout uses clickhouse, keycloak, mongo, postgres, search and vault"
 	if got != want {
 		t.Fatalf("whyAwake:\n got %q\nwant %q", got, want)
 	}

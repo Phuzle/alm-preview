@@ -1257,7 +1257,9 @@ function sharedRows() {
         wired,
         breaks,
         sleep_refused: refusedBy.length
-          ? `${refusedBy.map(usesSentence).join("; ")} over Docker's network, which wouldn't wake it`
+          ? refusedBy.length === 1
+            ? `${usesSentence(refusedBy[0])} over Docker's network, which wouldn't wake it`
+            : `previews use it over Docker's network, which wouldn't wake it: ${refusedBy.map(usesSentence).join("; ")}`
           : wired.length
             ? `${andList(wired)} ${wired.length === 1 ? "is" : "are"} wired to it over Docker's network, which wouldn't wake it`
             : "",
