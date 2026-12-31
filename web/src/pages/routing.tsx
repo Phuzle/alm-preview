@@ -1,6 +1,7 @@
-import { AlertTriangle, ArrowRight, Search, Trash2 } from "lucide-react"
+import { AlertTriangle, ArrowRight, Plus, Search, Trash2 } from "lucide-react"
 import { useEffect, useRef, useState, type ReactNode } from "react"
 import { toast } from "sonner"
+import { AddRuleDialog } from "@/components/app/add-rule-dialog"
 import { DataTable, RowHead, Td, Th, Tr } from "@/components/app/data-table"
 import { IconButton, PageHeader, Pill, StatePill } from "@/components/app/parts"
 import { Link } from "@/components/app/router"
@@ -14,6 +15,7 @@ import {
   AlertDialogHeader,
   AlertDialogTitle,
 } from "@/components/ui/alert-dialog"
+import { Button } from "@/components/ui/button"
 import { Skeleton } from "@/components/ui/skeleton"
 import { ApiError, apiSend, pagePath } from "@/lib/api"
 import type { Resolved, RuleRow, Snapshot } from "@/lib/api-types"
@@ -135,6 +137,7 @@ export default function RoutingPage() {
   // The rule asked about stays set while the dialog closes, so its words don't blank.
   const [remove, setRemove] = useState<RuleRow | null>(null)
   const [asking, setAsking] = useState(false)
+  const [adding, setAdding] = useState(false)
 
   // Typing updates the page URL after a pause; the URL drives the lookup.
   useEffect(() => {
@@ -214,9 +217,14 @@ export default function RoutingPage() {
       {url && lookup.data && <Steps r={lookup.data} />}
 
       <section className="flex flex-col gap-3.5" aria-labelledby="rules">
-        <h2 id="rules" className="m-0 px-1 text-[15px] font-medium">
-          Rules
-        </h2>
+        <div className="flex items-center justify-between gap-3 px-1">
+          <h2 id="rules" className="m-0 text-[15px] font-medium">
+            Rules
+          </h2>
+          <Button variant="outline" size="sm" onClick={() => setAdding(true)} disabled={!snap.data}>
+            <Plus /> Add rule
+          </Button>
+        </div>
         {snap.isError ? (
           <div role="alert" className="glass flex items-start gap-3 border-amber-400/30 p-5 text-sm">
             <AlertTriangle className="mt-0.5 size-4 shrink-0 text-amber-600 dark:text-amber-300" aria-hidden="true" />
@@ -225,10 +233,7 @@ export default function RoutingPage() {
         ) : snap.isPending ? (
           <Skeleton className="h-[120px] rounded-[18px]" />
         ) : rules.length === 0 ? (
-          <div className="glass p-6 text-sm text-muted-foreground">
-            No rules. A rule sends some requests to another preview: <span className="font-mono text-[13px]">alm pv route</span>, or the extension's per-tab
-            switch.
-          </div>
+          <div className="glass p-6 text-sm text-muted-foreground">No rules. A rule sends some requests to an address to another preview.</div>
         ) : (
           <DataTable label="Rules" minWidth={760}>
             <thead>
@@ -315,6 +320,8 @@ export default function RoutingPage() {
           </tbody>
         </DataTable>
       )}
+
+      <AddRuleDialog hosts={snap.data?.hosts} previews={snap.data?.previews} open={adding} onOpenChange={setAdding} />
 
       <AlertDialog open={asking} onOpenChange={setAsking}>
         <AlertDialogContent>

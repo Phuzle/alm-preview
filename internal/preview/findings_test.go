@@ -150,9 +150,11 @@ func TestCacheDoctor(t *testing.T) {
 	if r, _ := c.doctor(ctx, false, load); r.Checked.Unix() != 1 || time.Since(start) > 50*time.Millisecond {
 		t.Fatalf("after an action: %+v in %s", r, time.Since(start))
 	}
-	// Check again waits for the new one (the one already running).
-	release <- struct{}{}
-	if r, _ := c.doctor(ctx, true, load); r.Checked.Unix() != 2 || calls.Load() != 2 {
+	// Check again waits for a newer report: the one already running, or,
+	// if that ended first, one more. Closing release lets either end, so
+	// the test can't hang on that timing.
+	close(release)
+	if r, _ := c.doctor(ctx, true, load); r.Checked.Unix() < 2 || calls.Load() > 3 {
 		t.Fatalf("fresh: %+v after %d loads", r, calls.Load())
 	}
 }

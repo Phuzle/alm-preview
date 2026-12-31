@@ -21,7 +21,14 @@ export interface Line {
 const errorWord = /\b(error|errors|err|fatal|panic|exception|traceback|failed|failure|crit(ical)?|unhandled|refused|denied|segfault|oom|killed)\b/i
 const noError = /\b(0|no|zero|without)\s+(errors?|failures?)\b/i
 
+// A structured line says its own level ("level":"info", level=warn,
+// "severity_text":"INFO"); then that decides, not the words in it.
+const levelField = /["']?\b(?:level|lvl|severity|severity_text|log\.level)["']?\s*[:=]\s*["']?([A-Za-z]+)/i
+const errorLevel = /^(err|error|fatal|panic|crit|critical|alert|emerg|emergency)$/i
+
 export function isErrorLine(text: string): boolean {
+  const level = levelField.exec(text)
+  if (level) return errorLevel.test(level[1])
   return errorWord.test(text.replace(noError, ""))
 }
 
