@@ -50,6 +50,7 @@ export interface Deletion {
   reason?: string
   volumes: boolean
   items: Item[] | null
+  running?: boolean
 }
 
 export interface DoctorReport {
@@ -388,5 +389,6 @@ export interface TrustPlan {
   trusted: boolean
   base: string
   lines: Line[] | null
+  overrides?: boolean
 }
 

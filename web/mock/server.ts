@@ -1360,6 +1360,8 @@ function gcPlan() {
         id,
         reason,
         volumes: true,
+        // Its containers run: gc stops them first (T-22 review).
+        running: p.services.some((s) => s.state === "running") || undefined,
         items: [
           ...p.services.map((s) => ({ kind: "container", name: `${name}-${s.name}-1` })),
           { kind: "link", name: `https://${id.split("/")[1]}.${id.split("/")[0]}.localhost` },

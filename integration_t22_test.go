@@ -47,7 +47,11 @@ func TestIntegrationGCPlan(t *testing.T) {
 	if kinds["container"] < 3 || kinds["link"] < 1 {
 		t.Fatalf("items: %+v", plan.Previews[0].Items)
 	}
-	if err := env.CheckGC(ctx, "stale"); !errors.Is(err, preview.ErrPlanChanged) {
+	// Its containers run: the plan says so (they're stopped first).
+	if !plan.Previews[0].Running {
+		t.Fatalf("running not flagged: %+v", plan.Previews[0])
+	}
+	if _, err := env.CheckGC(ctx, "stale"); !errors.Is(err, preview.ErrPlanChanged) {
 		t.Fatalf("stale hash: %v", err)
 	}
 	if _, err := env.RunGC(ctx, "stale"); !errors.Is(err, preview.ErrPlanChanged) {
@@ -56,8 +60,8 @@ func TestIntegrationGCPlan(t *testing.T) {
 	if out, _ := exec.Command("docker", "ps", "-a", "-q", "--filter", "label=com.docker.compose.project=pv-"+project+"-main").Output(); len(strings.TrimSpace(string(out))) == 0 {
 		t.Fatal("a stale hash removed containers")
 	}
-	if err := env.CheckGC(ctx, plan.Hash); err != nil {
-		t.Fatalf("check: %v", err)
+	if ids, err := env.CheckGC(ctx, plan.Hash); err != nil || len(ids) != 1 || ids[0] != id {
+		t.Fatalf("check: %v %v", ids, err)
 	}
 	res, err := env.RunGC(ctx, plan.Hash)
 	if err != nil || !res.Done {

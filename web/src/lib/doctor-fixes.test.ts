@@ -60,3 +60,25 @@ test("gcText", () => {
   expect(t.button).toBe("Remove 2 and their data")
   expect(gcText({ previews: [{ id: "a/b", volumes: true, items: [] }], bytes: 0 }).button).toBe("Remove it and its data")
 })
+
+test("gcText says which run and are stopped first", () => {
+  const one = gcText({ previews: [{ id: "a/b", volumes: true, items: [], running: true }], bytes: 0 })
+  expect(one.body).toContain("It is running: it is stopped first.")
+  expect(one.button).toBe("Stop and remove it and its data")
+  const some = gcText({
+    previews: [
+      { id: "a/b", volumes: true, items: [], running: true },
+      { id: "a/c", volumes: true, items: [] },
+    ],
+    bytes: 0,
+  })
+  expect(some.body).toContain("1 of them are running: those are stopped first.")
+  expect(some.button).toBe("Stop 1 and remove 2 and their data")
+})
+
+test("trustText notes override checksums and the next up's question", () => {
+  const t = trustText({ id: "a/b", manifest: "/m.yml", base: "", lines: [], overrides: true })
+  expect(t.body).toContain("override files show only as checksums")
+  expect(t.body).toContain("If the next up finds a different manifest")
+  expect(trustText({ id: "a/b", manifest: "/m.yml", base: "", lines: [] }).body).not.toContain("checksums")
+})

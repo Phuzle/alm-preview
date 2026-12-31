@@ -244,11 +244,11 @@ func (f *doctorFake) ApproveTrust(ctx context.Context, id, hash string) (string,
 func (f *doctorFake) PlanGC(ctx context.Context) (*preview.GCPlan, error) {
 	return &preview.GCPlan{Previews: []preview.Deletion{{ID: "hello/old", Reason: "folder is gone", Volumes: true}}, Hash: "g1"}, nil
 }
-func (f *doctorFake) CheckGC(ctx context.Context, hash string) error {
+func (f *doctorFake) CheckGC(ctx context.Context, hash string) ([]string, error) {
 	if hash != "g1" {
-		return preview.ErrPlanChanged
+		return nil, preview.ErrPlanChanged
 	}
-	return nil
+	return []string{"hello/old"}, nil
 }
 func (f *doctorFake) RunGC(ctx context.Context, hash string) (*preview.DownResult, error) {
 	f.gcHash = hash
@@ -297,6 +297,12 @@ func TestDoctorFixEndpoints(t *testing.T) {
 	if resp, body := send(t, ts, hreq{path: "/api/gc", h: read}); resp.StatusCode != 200 || !strings.Contains(body, "folder is gone") {
 		t.Fatalf("gc plan %d %s", resp.StatusCode, body)
 	}
+	// One of the previews it removes is busy: refused, nothing runs.
+	busy := s.Activity.Start("up", "hello/old", "cli")
+	if resp, body := send(t, ts, hreq{method: "POST", path: "/api/gc", body: `{"hash":"g1"}`, h: change}); resp.StatusCode != 409 || !strings.Contains(body, "hello/old is busy") || f.gcHash != "" {
+		t.Fatalf("gc while busy: %d %s %q", resp.StatusCode, body, f.gcHash)
+	}
+	busy.Finish("done", nil)
 	resp, body = send(t, ts, hreq{method: "POST", path: "/api/gc", body: `{"hash":"g1"}`, h: change})
 	var started LongStarted
 	if json.Unmarshal([]byte(body), &started); resp.StatusCode != 202 {

@@ -41,23 +41,27 @@ func (e *Env) PlanGC(ctx context.Context) (*GCPlan, error) {
 }
 
 // CheckGC says whether gc would still remove exactly what hash listed,
-// removing nothing.
-func (e *Env) CheckGC(ctx context.Context, hash string) error {
+// removing nothing; it returns the previews it would remove.
+func (e *Env) CheckGC(ctx context.Context, hash string) ([]string, error) {
 	st, err := e.store().Load()
 	if err != nil {
-		return err
+		return nil, err
 	}
 	_, ds, err := e.planGC(ctx, st, false)
 	if err != nil {
-		return err
+		return nil, err
 	}
 	if len(ds) == 0 {
-		return errors.Join(ErrPlanChanged, errors.New("nothing is left to clean up"))
+		return nil, errors.Join(ErrPlanChanged, errors.New("nothing is left to clean up"))
 	}
 	if Digest(ds) != hash {
-		return ErrPlanChanged
+		return nil, ErrPlanChanged
 	}
-	return nil
+	ids := make([]string, len(ds))
+	for i, d := range ds {
+		ids[i] = d.ID
+	}
+	return ids, nil
 }
 
 // RunGC runs gc if it still removes exactly what hash listed.
