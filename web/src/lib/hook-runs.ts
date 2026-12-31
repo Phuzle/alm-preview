@@ -103,3 +103,25 @@ export function whenItRuns(hook: string): string {
   }
   return ""
 }
+
+/** Why a run can't run again from the dashboard, or "" when it can. The
+ * service checks again: this only hides the button where it would be
+ * refused anyway. */
+export function rerunWhy(r: Pick<HookRun, "hook" | "exit" | "error">): string {
+  if (resultOf(r).tone === "ok") return "It worked"
+  if (r.hook === "on_create" || r.hook === "on_attach") return ""
+  return `${r.hook} runs when a share ends or data is deleted, not again from here`
+}
+
+/** "on_attach of keycloak for shop/checkout", as the service names it. */
+export function rerunTitle(owner: string, r: Pick<HookRun, "hook" | "for" | "service">): string {
+  return r.for ? `${r.hook} of ${r.service} for ${r.for}` : `${r.hook} of ${owner}`
+}
+
+/** Why no hook of a preview can run again now, from its state word, or "":
+ * on_create and on_attach run again only on a preview that is up (the
+ * service checks again). */
+export function ownerWhy(id: string, state: string): string {
+  if (["running", "healthy", "unhealthy", "partial"].some((w) => state.startsWith(w))) return ""
+  return `${id} isn't up${state ? ` (${state})` : ""}: its hooks run again on its next up`
+}

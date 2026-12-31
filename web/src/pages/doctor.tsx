@@ -4,6 +4,7 @@ import { toast } from "sonner"
 import { DataTable, RowHead, RowLink, Td, Th, Tr } from "@/components/app/data-table"
 import { DeleteData } from "@/components/app/delete-data"
 import { ApproveManifest, CleanUpGone } from "@/components/app/doctor-fixes"
+import { RerunHook } from "@/components/app/rerun-hook"
 import { RemoveLeftovers } from "@/components/app/leftovers"
 import { CopyCommand, IconButton, PageHeader, Panel, Pill, Section } from "@/components/app/parts"
 import { Link } from "@/components/app/router"
@@ -178,6 +179,7 @@ function RowAction({ f, t, act }: { f: Finding; t: Touch; act: Act }) {
       </button>
     )
   if (f.action === "trust") return <ApproveManifest id={t.id} />
+  if (f.action === "rerun" && t.owner && t.reruns?.length) return <RerunHook owner={t.owner} runs={t.reruns} what={`the failed hook for ${t.id}`} />
   if (f.action === "remove" || f.action === "gc")
     return (
       <Link to={`${pagePath(t.id)}/remove`} className="btn h-8 px-3 text-[13px] no-underline">

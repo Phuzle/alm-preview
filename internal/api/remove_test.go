@@ -312,3 +312,64 @@ func TestDoctorFixEndpoints(t *testing.T) {
 		t.Errorf("gc action %+v %q", a, f.gcHash)
 	}
 }
+
+type rerunFake struct {
+	*doctorFake
+	ran string
+}
+
+func (f *rerunFake) CheckRerun(ctx context.Context, id, run string) (preview.Rerun, error) {
+	if run != "r1" {
+		return preview.Rerun{}, fmt.Errorf("%w: on_detach of keycloak for shop/a can't run again", preview.ErrRefused)
+	}
+	return preview.Rerun{Title: "on_attach of keycloak for shop/a", Touches: []string{id, "shop/a"}}, nil
+}
+func (f *rerunFake) RerunHook(ctx context.Context, id, run string) (string, error) {
+	f.ran = id + " " + run
+	return "on_attach of keycloak for shop/a ran again and worked", nil
+}
+
+func TestRerunHookEndpoint(t *testing.T) {
+	f := &rerunFake{doctorFake: &doctorFake{w1cFake: &w1cFake{fake: &fake{}}}}
+	s := New(f, t.TempDir(), []string{ext}, "test")
+	ts := httptest.NewServer(s.Handler())
+	t.Cleanup(func() { ts.Close(); s.Close() })
+	setPort(s, ts)
+	ck := SessionCookie + "=" + signIn(t, s, ts)
+	tok := pair(t, s, ts)
+	change := map[string]string{"Cookie": ck, "Origin": AppOrigin, "Content-Type": "application/json"}
+	token := map[string]string{"Origin": ext, "Authorization": "Bearer " + tok}
+	path := "/api/previews/sso/main/hook-runs/%s/rerun"
+
+	for name, c := range map[string]struct {
+		r    hreq
+		want int
+	}{
+		"with the extension's token": {hreq{method: "POST", path: fmt.Sprintf(path, "r1"), body: `{}`, h: token}, 403},
+		"a run that can't run again": {hreq{method: "POST", path: fmt.Sprintf(path, "r2"), body: `{}`, h: change}, 409},
+	} {
+		if resp, body := send(t, ts, c.r); resp.StatusCode != c.want {
+			t.Errorf("%s: %d, want %d (%s)", name, resp.StatusCode, c.want, body)
+		}
+	}
+	// Busy: the provider, or the consumer the on_attach is for.
+	for _, target := range []string{"sso/main", "shop/a"} {
+		busy := s.Activity.Start("up", target, "cli")
+		if resp, body := send(t, ts, hreq{method: "POST", path: fmt.Sprintf(path, "r1"), body: `{}`, h: change}); resp.StatusCode != 409 || !strings.Contains(body, target+" is busy") {
+			t.Errorf("%s busy: %d %s", target, resp.StatusCode, body)
+		}
+		busy.Finish("done", nil)
+	}
+	if f.ran != "" {
+		t.Fatalf("ran %q", f.ran)
+	}
+	resp, body := send(t, ts, hreq{method: "POST", path: fmt.Sprintf(path, "r1"), body: `{}`, h: change})
+	var started LongStarted
+	if json.Unmarshal([]byte(body), &started); resp.StatusCode != 202 {
+		t.Fatalf("rerun %d %s", resp.StatusCode, body)
+	}
+	a := waitAction(t, ts, ck, started.Action)
+	if a.Outcome != "ok" || a.Kind != KindRerun || a.Target != "sso/main" || f.ran != "sso/main r1" || !strings.Contains(a.Title, "Run on_attach of keycloak for shop/a again") {
+		t.Errorf("rerun action %+v %q", a, f.ran)
+	}
+}

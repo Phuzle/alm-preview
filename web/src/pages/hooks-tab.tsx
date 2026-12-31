@@ -2,10 +2,11 @@ import { ChevronRight } from "lucide-react"
 import { Fragment, useEffect, type MouseEvent } from "react"
 import { DataTable, RowHead, Td, Th } from "@/components/app/data-table"
 import { Panel, Pill, Section } from "@/components/app/parts"
+import { RerunHook } from "@/components/app/rerun-hook"
 import { Link } from "@/components/app/router"
 import { pagePath } from "@/lib/api"
 import type { HookRun, Status } from "@/lib/api-types"
-import { batchOf, batchResult, batches, durationText, resultOf, runsByHook, whenItRuns, type Batch } from "@/lib/hook-runs"
+import { batchOf, batchResult, batches, durationText, ownerWhy, rerunTitle, rerunWhy, resultOf, runsByHook, whenItRuns, type Batch } from "@/lib/hook-runs"
 import { since } from "@/lib/preview-page"
 import { useRouter } from "@/lib/router-context"
 import { cn } from "@/lib/utils"
@@ -49,18 +50,29 @@ export function HooksTab({ st }: { st: Status }) {
             {g.runs.length === 0 ? (
               <Panel className="px-5 py-4 text-sm text-muted-foreground">No runs kept yet. {whenItRuns(g.hook)}</Panel>
             ) : (
-              <DataTable label={`${g.hook} runs`} size="sm" minWidth={620}>
+              <DataTable label={`${g.hook} runs`} size="sm" minWidth={660}>
                 <thead>
                   <tr>
-                    <Th width="26%">When</Th>
-                    <Th width="38%">For</Th>
-                    <Th width="20%">Result</Th>
-                    <Th width="16%">Took</Th>
+                    <Th width="24%">When</Th>
+                    <Th width="34%">For</Th>
+                    <Th width="18%">Result</Th>
+                    <Th width="14%">Took</Th>
+                    <Th width="10%">
+                      <span className="sr-only">Run again</span>
+                    </Th>
                   </tr>
                 </thead>
                 <tbody>
                   {rows.map((b) => (
-                    <RunRow key={b.id} b={b} open={openRow === b.id} picked={open} onToggle={() => toggle(b.id)} />
+                    <RunRow
+                      key={b.id}
+                      owner={st.id}
+                      ownerNot={ownerWhy(st.id, st.state)}
+                      b={b}
+                      open={openRow === b.id}
+                      picked={open}
+                      onToggle={() => toggle(b.id)}
+                    />
                   ))}
                 </tbody>
               </DataTable>
@@ -72,12 +84,28 @@ export function HooksTab({ st }: { st: Status }) {
   )
 }
 
-function RunRow({ b, open, picked, onToggle }: { b: Batch; open: boolean; picked: string | null; onToggle: () => void }) {
+function RunRow({
+  owner,
+  ownerNot,
+  b,
+  open,
+  picked,
+  onToggle,
+}: {
+  owner: string
+  ownerNot: string
+  b: Batch
+  open: boolean
+  picked: string | null
+  onToggle: () => void
+}) {
   const r = b.runs[0]
   const many = b.runs.length > 1
   const res = batchResult(b)
   const ago = since(b.started)
   const took = b.runs.reduce((n, x) => n + x.duration_ms, 0)
+  // The failed runs in the row that can run again: on_create, on_attach.
+  const again = b.runs.filter((x) => rerunWhy(x) === "").map((x) => x.id)
   const onRow = (e: MouseEvent) => {
     if ((e.target as HTMLElement).closest("a, button") || window.getSelection()?.toString()) return
     onToggle()
@@ -124,10 +152,21 @@ function RunRow({ b, open, picked, onToggle }: { b: Batch; open: boolean; picked
         <Td mono muted>
           {durationText(took)}
         </Td>
+        <Td align="right">
+          {again.length > 0 && (
+            <RerunHook
+              owner={owner}
+              runs={again}
+              what={b.runs.length > 1 ? `${r.hook} for ${r.for}` : rerunTitle(owner, r)}
+              look="icon"
+              disabledWhy={ownerNot || undefined}
+            />
+          )}
+        </Td>
       </tr>
       {open && (
         <tr id={`out-${b.id}`}>
-          <td colSpan={4} style={{ height: "auto", padding: 0 }}>
+          <td colSpan={5} style={{ height: "auto", padding: 0 }}>
             <div className="sticky left-0 flex max-w-[calc(100vw-2.5rem)] flex-col gap-4 bg-logs px-5 py-3 sm:max-w-none">
               {b.runs.map((x) => (
                 <RunOutput key={x.id} r={x} titled={many} picked={picked === x.id && picked !== b.id} />

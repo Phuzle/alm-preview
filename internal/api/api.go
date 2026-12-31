@@ -147,6 +147,7 @@ func (s *Server) Handler() http.Handler {
 	s.routesResolve(m)
 	s.routesShare(m)
 	s.routesDoctor(m)
+	s.routesRerun(m)
 	api := s.guard(m)
 	app := http.HandlerFunc(s.serveApp)
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {

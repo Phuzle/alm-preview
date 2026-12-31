@@ -23,9 +23,10 @@ func findingState() *state.State {
 		// A consumer that's gone.
 		{ID: "r5", Hook: "on_detach", For: "shop/old", Service: "keycloak", Exit: -1, Error: "timed out"},
 	}})
-	add(&state.Preview{ID: "shop/checkout", Status: "up", Dir: "/code/checkout", HookRuns: []state.HookRun{
-		{ID: "c1", Hook: "on_create", Exit: 1, Error: "migrate: relation exists"},
-	}})
+	add(&state.Preview{ID: "shop/checkout", Status: "up", Dir: "/code/checkout",
+		Shares: map[string]*state.Share{"auth": {Provider: "shop/main", ProviderService: "keycloak"}}, HookRuns: []state.HookRun{
+			{ID: "c1", Hook: "on_create", Exit: 1, Error: "migrate: relation exists"},
+		}})
 	add(&state.Preview{ID: "shop/search-v2", Status: "up", Dir: "/code/search-v2"})
 	add(&state.Preview{ID: "shop/legacy-cart", Status: "failed", Dir: "/code/legacy-cart",
 		Error: "compose up: exit status 1\nError response from daemon: Bind for 0.0.0.0:5432 failed: port is already allocated"})
@@ -71,7 +72,7 @@ func TestBuildFindings(t *testing.T) {
 			lines = append(lines, l)
 		}
 	}
-	want := `fail hook-failed action=
+	want := `fail hook-failed action=rerun
   shop/checkout: on_create: exit 1 (migrate: relation exists) → /p/shop/checkout/hooks?run=c1
   shop/checkout: on_attach of keycloak on shop/main: exit 22 (401 Unauthorized) → /p/shop/main/hooks?run=r4
   shop/old: on_detach of keycloak on shop/main: didn't finish (timed out) → /p/shop/main/hooks?run=r5 (gone)
@@ -88,6 +89,20 @@ warn untrusted action=trust
   shop/search-v2: its manifest changed since it was approved $ alm pv trust /code/search-v2`
 	if got := strings.Join(lines, "\n"); got != want {
 		t.Errorf("findings:\n%s\nwant:\n%s", got, want)
+	}
+	// on_create and on_attach of a consumer still using it can run again
+	// (T-28); an on_detach can't.
+	for _, f := range fs {
+		if f.Cause != "hook-failed" {
+			continue
+		}
+		var again []string
+		for _, t := range f.Previews {
+			again = append(again, t.Owner+":"+strings.Join(t.Reruns, ","))
+		}
+		if got := strings.Join(again, " "); got != "shop/checkout:c1 shop/main:r4 shop/main:" {
+			t.Errorf("reruns: %s", got)
+		}
 	}
 	for _, f := range fs {
 		if f.Title == "" || f.Why == "" || f.Fix == "" {

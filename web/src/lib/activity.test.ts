@@ -123,3 +123,12 @@ test("Doctor's fixes (T-22): trust names the preview, gc stands alone", () => {
   expect(action({ kind: "trust", outcome: "ok" })).toBe("Approved the manifest")
   expect(kindLabel("gc")).toBe("Remove gone previews")
 })
+
+test("a hook run again names itself", () => {
+  const a = { kind: "hook-rerun", target: "sso/main", title: "Run on_attach of keycloak for shop/a again" }
+  expect(words({ ...a, outcome: "running" })).toBe("Running on_attach of keycloak for shop/a again…")
+  expect(words({ ...a, outcome: "ok" })).toBe("Ran on_attach of keycloak for shop/a again")
+  expect(words({ ...a, outcome: "failed" })).toBe("on_attach of keycloak for shop/a failed again")
+  expect(action({ ...a, outcome: "running" })).toBe("Running on_attach of keycloak for shop/a again")
+  expect(kindLabel("hook-rerun")).toBe("Run a hook again")
+})
