@@ -50,6 +50,14 @@ export interface Check {
   detail: string
 }
 
+export interface Deletion {
+  id: string
+  reason?: string
+  volumes: boolean
+  items: Item[] | null
+  running?: boolean
+}
+
 export interface DoctorReport {
   machine: Check[] | null
   findings: Finding[] | null
@@ -65,6 +73,12 @@ export interface Finding {
   command?: string
   action?: string
   previews: Touch[] | null
+}
+
+export interface GCPlan {
+  previews: Deletion[] | null
+  bytes: number
+  hash: string
 }
 
 export interface GroupCheck {
@@ -115,6 +129,11 @@ export interface Leftover {
   container: string
   service: string
   why: string
+}
+
+export interface Line {
+  op: string
+  text: string
 }
 
 export interface LogEvent {
@@ -370,5 +389,15 @@ export interface Touch {
   command?: string
   gone?: boolean
   leftovers?: Leftover[]
+}
+
+export interface TrustPlan {
+  id: string
+  manifest: string
+  hash: string
+  trusted: boolean
+  base: string
+  lines: Line[] | null
+  overrides?: boolean
 }
 

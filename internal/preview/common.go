@@ -79,7 +79,9 @@ var ErrUntrusted = errors.New("manifest not trusted")
 
 // checkTrust asks to approve m if its hash isn't trusted yet.
 func (e *Env) checkTrust(m *manifest.Manifest) error {
-	h := m.TrustHash()
+	// One reading: the text shown is what the hash approves, even if an
+	// override file changes while the question is open.
+	h, text := m.TrustSnapshot()
 	ok, err := trust.IsTrusted(e.Home, h)
 	if err != nil || ok {
 		return err
@@ -87,11 +89,19 @@ func (e *Env) checkTrust(m *manifest.Manifest) error {
 	if e.Confirm == nil {
 		return fmt.Errorf("%w: %s is new or changed since it was approved. Run `alm pv trust %s` in a terminal to review it", ErrUntrusted, m.Path, m.Root)
 	}
-	e.askf("This manifest runs code from the repository:\n  %s\n\n%s\n", m.Path, indent(m.TrustedYAML(), "  "))
+	e.askf("This manifest runs code from the repository:\n  %s\n\n%s\n", m.Path, indent(text, "  "))
 	if !e.Confirm("Trust it and run it?") {
 		return fmt.Errorf("%w: not approved", ErrUntrusted)
 	}
-	return trust.Approve(e.Home, h, m.Name, m.Path)
+	return approveExact(e.Home, m, h, text)
+}
+
+// approveExact records hash as m's approved hash, with text: what was
+// shown, read once with it (Manifest.TrustSnapshot), never read again.
+// `alm pv trust`, the first up's question and the dashboard's Approve all
+// end here.
+func approveExact(home string, m *manifest.Manifest, hash, text string) error {
+	return trust.ApproveText(home, hash, m.Name, m.Path, text)
 }
 
 // Trust shows a manifest's code-running parts and asks to approve it.

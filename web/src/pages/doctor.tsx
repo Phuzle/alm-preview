@@ -3,6 +3,7 @@ import { useState } from "react"
 import { toast } from "sonner"
 import { DataTable, RowHead, RowLink, Td, Th, Tr } from "@/components/app/data-table"
 import { DeleteData } from "@/components/app/delete-data"
+import { ApproveManifest, CleanUpGone } from "@/components/app/doctor-fixes"
 import { RemoveLeftovers } from "@/components/app/leftovers"
 import { CopyCommand, IconButton, PageHeader, Panel, Pill, Section } from "@/components/app/parts"
 import { Link } from "@/components/app/router"
@@ -12,6 +13,7 @@ import { byCause, byPreview, troubleCount, type Check as MachineCheck, type Doct
 import type { Tone } from "@/lib/pill"
 import { since } from "@/lib/preview-page"
 import { queryClient, useApi } from "@/lib/query"
+import { recheck } from "@/lib/recheck"
 import { useRouter } from "@/lib/router-context"
 import { orphansOf, type StoreList } from "@/lib/stores"
 import { usePreviewAction } from "@/lib/use-preview-action"
@@ -135,8 +137,8 @@ function Machine({ checks }: { checks: MachineCheck[] }) {
   )
 }
 
-/** The finding's fix: what to do, its command, and Open Data. Start and
- * Remove are on each preview's row. */
+/** The finding's fix: what to do, its command, Open Data, and gc's Remove
+ * all. Start, Remove, Approve and Delete are on each preview's row. */
 function Fix({ f }: { f: Finding }) {
   const perRow = f.previews?.some((t) => t.command)
   return (
@@ -144,6 +146,7 @@ function Fix({ f }: { f: Finding }) {
       <span className="text-sm">{f.fix}</span>
       <span className="grow" />
       {f.command && !perRow && <CopyCommand command={f.command} />}
+      {f.action === "gc" && <CleanUpGone />}
       {f.action === "data" && (
         <Link to="/data" className="btn no-underline">
           Open Data
@@ -165,11 +168,17 @@ function RowAction({ f, t, act }: { f: Finding; t: Touch; act: Act }) {
   if (f.action === "leftovers") return <RemoveLeftovers id={t.id} items={t.leftovers ?? []} look="small" />
   if (f.action === "start")
     return (
-      <button type="button" className="btn h-8 px-3 text-[13px]" disabled={act.busy !== ""} onClick={() => void act.run(t.id, "start", "Starting")}>
+      <button
+        type="button"
+        className="btn h-8 px-3 text-[13px]"
+        disabled={act.busy !== ""}
+        onClick={() => void act.run(t.id, "start", "Starting").then(recheck)}
+      >
         Start
       </button>
     )
-  if (f.action === "remove")
+  if (f.action === "trust") return <ApproveManifest id={t.id} />
+  if (f.action === "remove" || f.action === "gc")
     return (
       <Link to={`${pagePath(t.id)}/remove`} className="btn h-8 px-3 text-[13px] no-underline">
         Remove

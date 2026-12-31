@@ -1062,6 +1062,24 @@ async function handle(req: IncomingMessage, res: ServerResponse): Promise<boolea
     const msg = `deleted volume ${s.name}${owner ? ` of ${owner.id}` : ""}`
     return (json(res, 200, { message: msg, activity: startAct("data-delete", s.name ?? id, "app", 1, () => ({ message: msg })).id }), true)
   }
+  // Doctor's fixes (T-22): approve a changed manifest, gc.
+  if (path === "/api/gc" && method === "GET") return (json(res, 200, gcPlan()), true)
+  if (path === "/api/gc" && method === "POST") {
+    const b = JSON.parse((await readBody(req)) || "{}") as { hash?: string }
+    const plan = gcPlan()
+    if (!b.hash) return (json(res, 400, { error: "hash is required: the plan's, from GET /api/gc" }), true)
+    if (b.hash !== plan.hash)
+      return (json(res, 409, { error: "what this removes changed since the list was shown; nothing was removed: look at the list again" }), true)
+    const id = startAction("gc", "gc", "Remove previews whose folder or branch is gone, data included", 2400, () => {
+      for (const d of plan.previews) {
+        const i = previews.findIndex((p) => p.id === d.id)
+        if (i >= 0) previews.splice(i, 1)
+      }
+      stale("previews", ["/api/previews", "/api/doctor", "/api/data"])
+      return { message: `removed ${plan.previews.length} stale preview(s)` }
+    })
+    return (json(res, 202, { action: id }), true)
+  }
   if (path === "/api/doctor" && method === "GET") return (json(res, 200, doctorReport(url.searchParams.get("fresh") === "1")), true)
   if (path === "/api/routes/resolve" && method === "GET") {
     const r = resolve(url.searchParams.get("url") ?? "", url.searchParams.getAll("header"))
@@ -1168,6 +1186,19 @@ async function handle(req: IncomingMessage, res: ServerResponse): Promise<boolea
         title,
       )
       return (json(res, 202, { activity: act.id, running: true }), true)
+    }
+    // Approve a changed manifest (T-22): the diff first, then its hash.
+    if (rest === "trust" && method === "GET") return (json(res, 200, trustPlan(p.id)), true)
+    if (rest === "trust" && method === "POST") {
+      const b = JSON.parse((await readBody(req)) || "{}") as { hash?: string }
+      if (!b.hash) return (json(res, 400, { error: "hash is required: the plan's, from GET …/trust" }), true)
+      const plan = trustPlan(p.id)
+      if (b.hash !== plan.hash)
+        return (json(res, 409, { error: `${plan.manifest} changed again since it was shown; nothing was approved: look at it again` }), true)
+      approved.add(p.id)
+      stale("previews", ["/api/doctor"])
+      const msg = `trusted ${plan.manifest}; ${p.id} can come up again`
+      return (json(res, 200, { message: msg, activity: startAct("trust", p.id, "app", 1, () => ({ message: msg })).id }), true)
     }
     // Remove leftover containers (T-20): each must still be one.
     if (method === "POST" && rest === "leftovers") {
@@ -1348,6 +1379,52 @@ function storeList() {
   }
 }
 
+// Doctor's fixes (T-22).
+const approved = new Set<string>()
+function trustPlan(id: string) {
+  const dir = `${home}/${id.split("/")[0]}`
+  const lines = [
+    { op: " ", text: "env:" },
+    { op: " ", text: "  API_URL: '{{url.api}}'" },
+    { op: " ", text: "hooks:" },
+    { op: "-", text: "  on_create: ./scripts/seed.sh" },
+    { op: "+", text: "  on_create: ./scripts/seed.sh --fresh" },
+    { op: "+", text: "  on_purge: ./scripts/drop-db.sh" },
+    { op: " ", text: "isolate:" },
+    { op: " ", text: "  project: COMPOSE_PROJECT_NAME" },
+    { op: " ", text: "start:" },
+    { op: " ", text: "  compose:" },
+    { op: " ", text: "    - compose.yaml" },
+    { op: " ", text: "  ready: wait" },
+  ]
+  return { id, manifest: `${dir}/.alm/preview.yml`, hash: `h-${id}`, trusted: approved.has(id), base: "the last approved copy", lines }
+}
+function gcPlan() {
+  const gone: [string, string][] = [
+    ["docs-site/old", "folder is gone"],
+    ["shop/search-v2", "branch search-v2 is gone"],
+  ]
+  const ds = gone
+    .filter(([id]) => previews.some((p) => p.id === id))
+    .map(([id, reason]) => {
+      const name = `pv-${id.replace("/", "-")}`
+      const p = previews.find((x) => x.id === id)!
+      return {
+        id,
+        reason,
+        volumes: true,
+        // Its containers run: gc stops them first (T-22 review).
+        running: p.services.some((s) => s.state === "running") || undefined,
+        items: [
+          ...p.services.map((s) => ({ kind: "container", name: `${name}-${s.name}-1` })),
+          { kind: "link", name: `https://${id.split("/")[1]}.${id.split("/")[0]}.localhost` },
+          { kind: "volume", name: `${name}_data`, size: "1.2GB", bytes: 1_200_000_000 },
+        ],
+      }
+    })
+  return { previews: ds, bytes: ds.length * 1_200_000_000, hash: `g-${ds.map((d) => d.id).join(",")}` }
+}
+
 // The Doctor page (T-13): this Mac's checks, and a finding of each kind
 // with the words internal/preview/findings.go gives them.
 let doctorClean = false
@@ -1403,7 +1480,7 @@ function doctorReport(fresh: boolean) {
       why: "The checkout it came from was deleted or its branch removed; it can't come up again.",
       fix: "Remove it (gc removes them all, data included)",
       command: "alm pv gc",
-      action: "remove",
+      action: "gc",
       previews: [
         { id: "docs-site/old", detail: "folder is gone" },
         { id: "shop/search-v2", detail: "branch search-v2 is gone" },
@@ -1438,7 +1515,10 @@ function doctorReport(fresh: boolean) {
       why: "Its manifest's start, env, hooks or overrides changed; until it's approved again, up refuses and hooks don't run.",
       fix: "Look at the change and approve it",
       command: "alm pv trust FOLDER",
-      previews: [{ id: "docs-site/main", detail: "its manifest changed since it was approved", command: "alm pv trust ~/code/docs-site" }],
+      action: "trust",
+      previews: approved.has("docs-site/main")
+        ? []
+        : [{ id: "docs-site/main", detail: "its manifest changed since it was approved", command: "alm pv trust ~/code/docs-site" }],
     },
   ]
   const findings = listed.map((f) => ({ ...f, previews: f.previews.filter((t) => t.gone || has(t.id)) })).filter((f) => f.previews.length > 0)

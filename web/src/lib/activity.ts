@@ -23,6 +23,13 @@ const verbs: Record<string, [running: string, done: string, failed: string]> = {
   // Its target is the volume (T-21).
   "data-delete": ["Deleting volume", "Deleted volume", "Couldn't delete volume"],
   // Its target is the preview (T-20).
+  // Doctor's fixes (T-22): trust's target is the preview; gc's is "gc".
+  trust: ["Approving the manifest of", "Approved the manifest of", "Couldn't approve the manifest of"],
+  gc: [
+    "Removing previews whose folder or branch is gone",
+    "Removed previews whose folder or branch is gone",
+    "Couldn't remove previews whose folder or branch is gone",
+  ],
   "leftovers-remove": ["Removing leftover containers of", "Removed leftover containers of", "Couldn't remove leftover containers of"],
 }
 
@@ -44,6 +51,7 @@ export function describe(a: Pick<Activity, "kind" | "target" | "outcome" | "titl
   // A kind this app has no words for: the caller's own title, if it gave one.
   if (!known && a.title) return a.outcome === "running" ? `${a.title}…` : a.outcome === "failed" ? `Failed: ${a.title}` : a.title
   const v = known ?? [`Running ${a.kind} on`, `Ran ${a.kind} on`, `${a.kind} failed on`]
+  if (a.kind === "gc") return a.outcome === "running" ? `${v[0]}…` : a.outcome === "failed" ? v[2] : v[1]
   let t = short ? shortTarget(a.target) : a.target
   if (a.kind.startsWith("service-") && a.title) t = `${serviceObject(a)} ${a.kind === "service-remove" ? "from" : "of"} ${t}`
   if (a.outcome === "running") return `${v[0]} ${t}…`
@@ -116,6 +124,8 @@ export function kindLabel(kind: string): string {
   if (kind.startsWith("service-")) return `One service: ${kind.slice(8)}`
   if (kind === "data-delete") return "Delete data"
   if (kind === "leftovers-remove") return "Remove leftovers"
+  if (kind === "trust") return "Approve manifest"
+  if (kind === "gc") return "Remove gone previews"
   const shared = kind.startsWith("shared-") ? kind.slice(7) : kind === "shared" ? "change" : ""
   const word = shared || kind
   const label = word === "use" ? "Switch" : word.charAt(0).toUpperCase() + word.slice(1)

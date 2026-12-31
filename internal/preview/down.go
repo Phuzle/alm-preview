@@ -44,6 +44,8 @@ type Deletion struct {
 	Reason  string `json:"reason,omitempty"` // for gc
 	Volumes bool   `json:"volumes"`          // data goes too
 	Items   []Item `json:"items"`
+	// Running: some of its containers run; removing it stops them first.
+	Running bool `json:"running,omitempty"`
 }
 
 // plan lists exactly what removing p takes: its containers, the links state
@@ -56,6 +58,9 @@ func (e *Env) planDown(ctx context.Context, st *state.State, p *state.Preview, v
 	}
 	for _, c := range cs {
 		d.Items = append(d.Items, Item{Kind: "container", Name: c.Name})
+		if c.State == "running" || c.State == "restarting" {
+			d.Running = true
+		}
 	}
 	links := slices.Clone(p.Links)
 	if pr := st.Projects[p.Project]; pr != nil && pr.Current == p.ID && pr.CurrentLink != "" {
@@ -92,6 +97,9 @@ func Digest(ds []Deletion) string {
 	h := sha256.New()
 	for _, d := range ds {
 		fmt.Fprintf(h, "%s %v\n", d.ID, d.Volumes)
+		if d.Running { // one that started since the list was shown changes it
+			fmt.Fprintln(h, "  running")
+		}
 		for _, it := range d.Items {
 			fmt.Fprintf(h, "  %s %s\n", it.Kind, it.Name)
 		}
@@ -393,12 +401,10 @@ func GCReason(p *state.Preview) string {
 	return ""
 }
 
-// GC removes previews whose folder or branch is gone, data included.
-func (e *Env) GC(ctx context.Context, o DownOptions) (*DownResult, error) {
-	st, err := e.store().Load()
-	if err != nil {
-		return nil, err
-	}
+// planGC is what gc removes: each preview whose folder or branch is gone,
+// with its data. sized reads volume sizes (for showing; digests leave them
+// out).
+func (e *Env) planGC(ctx context.Context, st *state.State, sized bool) ([]*state.Preview, []Deletion, error) {
 	var stale []*state.Preview
 	var ds []Deletion
 	var sizes map[string]string
@@ -409,17 +415,30 @@ func (e *Env) GC(ctx context.Context, o DownOptions) (*DownResult, error) {
 		}
 		if sizes == nil {
 			sizes = map[string]string{}
-			if o.Token == "" { // sizes are for showing; the token's digest leaves them out
+			if sized {
 				sizes = dock.VolumeSizes(ctx)
 			}
 		}
 		d, err := e.planDown(ctx, st, p, true, sizes)
 		if err != nil {
-			return nil, err
+			return nil, nil, err
 		}
 		d.Reason = why
 		stale = append(stale, p)
 		ds = append(ds, d)
+	}
+	return stale, ds, nil
+}
+
+// GC removes previews whose folder or branch is gone, data included.
+func (e *Env) GC(ctx context.Context, o DownOptions) (*DownResult, error) {
+	st, err := e.store().Load()
+	if err != nil {
+		return nil, err
+	}
+	stale, ds, err := e.planGC(ctx, st, o.Token == "" && o.Digest == "")
+	if err != nil {
+		return nil, err
 	}
 	if len(ds) == 0 {
 		return &DownResult{Done: true, Deletions: []Deletion{}, Message: "nothing to clean up"}, nil

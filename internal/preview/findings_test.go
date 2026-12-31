@@ -79,12 +79,12 @@ fail port-taken action=start
   shop/legacy-cart: Error response from daemon: Bind for 0.0.0.0:5432 failed: port is already allocated → /p/shop/legacy-cart/logs
 fail up-failed action=start
   docs-site/main: service web didn't get healthy in 300s → /p/docs-site/main/logs
-warn folder-gone action=remove
+warn folder-gone action=gc
   docs-site/old: folder is gone
 warn orphan-data action=data
   pv-shop-old-cart: 2 volumes · 1.6 GB → /data?q=pv-shop-old-cart (gone)
   pv-x: 1 volume → /data?q=pv-x (gone)
-warn untrusted action=
+warn untrusted action=trust
   shop/search-v2: its manifest changed since it was approved $ alm pv trust /code/search-v2`
 	if got := strings.Join(lines, "\n"); got != want {
 		t.Errorf("findings:\n%s\nwant:\n%s", got, want)
@@ -135,9 +135,11 @@ func TestCacheDoctor(t *testing.T) {
 	if r, _ := c.doctor(ctx, false, load); r.Checked.Unix() != 1 || time.Since(start) > 50*time.Millisecond {
 		t.Fatalf("after an action: %+v in %s", r, time.Since(start))
 	}
-	// Check again waits for the new one (the one already running).
-	release <- struct{}{}
-	if r, _ := c.doctor(ctx, true, load); r.Checked.Unix() != 2 || calls.Load() != 2 {
+	// Check again waits for a newer report: the one already running, or,
+	// if that ended first, one more. Closing release lets either end, so
+	// the test can't hang on that timing.
+	close(release)
+	if r, _ := c.doctor(ctx, true, load); r.Checked.Unix() < 2 || calls.Load() > 3 {
 		t.Fatalf("fresh: %+v after %d loads", r, calls.Load())
 	}
 }
