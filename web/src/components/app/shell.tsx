@@ -214,7 +214,7 @@ export function Shell({ children }: { children: ReactNode }) {
       <div aria-hidden="true" className="halo pointer-events-none absolute inset-x-0 top-0 h-[720px]" />
       <div className="relative mx-auto flex max-w-[1180px] flex-col gap-9 px-4 pt-3 pb-24 sm:px-6 sm:pt-4 sm:pb-16">
         <header className="glass sticky top-3 z-40 flex items-center gap-2.5 py-[7px] pr-2 pl-3.5">
-          <Link to="/" className="mr-2 flex items-center gap-2.5 font-semibold text-foreground no-underline">
+          <Link to="/" aria-label="alm-preview, Previews" className="mr-2 flex items-center gap-2.5 font-semibold text-foreground no-underline">
             <Logo className="size-[22px]" />
             <span className="hidden whitespace-nowrap min-[420px]:inline sm:hidden lg:inline">alm-preview</span>
           </Link>

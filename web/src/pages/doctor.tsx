@@ -3,7 +3,7 @@ import { useState } from "react"
 import { toast } from "sonner"
 import { DataTable, RowHead, RowLink, Td, Th, Tr } from "@/components/app/data-table"
 import { CleanUpGone } from "@/components/app/doctor-fixes"
-import { FindingFix, type Act } from "@/components/app/finding-fix"
+import { FindingFix, RestartBroken, type Act } from "@/components/app/finding-fix"
 import { CopyCommand, IconButton, PageHeader, Panel, Pill, Section } from "@/components/app/parts"
 import { Link } from "@/components/app/router"
 import { Skeleton } from "@/components/ui/skeleton"
@@ -13,7 +13,7 @@ import type { Snapshot } from "@/lib/api-types"
 import type { Tone } from "@/lib/pill"
 import { since } from "@/lib/preview-page"
 import { queryClient, useApi } from "@/lib/query"
-import { anyBroken, problems } from "@/lib/problems"
+import { anyBroken, problems, type Problem } from "@/lib/problems"
 import { useRouter } from "@/lib/router-context"
 import { usePreviewAction } from "@/lib/use-preview-action"
 import { cn } from "@/lib/utils"
@@ -37,6 +37,9 @@ export default function DoctorPage() {
   const snap = useApi<Snapshot>("/api/previews")
   const all = problems(snap.data, r.data)
   const n = all.length
+  // Broken previews Doctor's own checks don't name (a crashed or unhealthy
+  // service): listed here too, so the pill counts what the page lists.
+  const broken = all.filter((p) => p.row)
   const findings = byCause(r.data?.findings)
   const act = usePreviewAction()
   const [checking, setChecking] = useState(false)
@@ -55,7 +58,9 @@ export default function DoctorPage() {
     <>
       <PageHeader
         title="Doctor"
-        pill={r.data ? n === 0 ? <Pill tone="ok">All fine</Pill> : <Pill tone={anyBroken(all) ? "bad" : "warn"}>{`${n} to look at`}</Pill> : undefined}
+        pill={
+          r.data && snap.data ? n === 0 ? <Pill tone="ok">All fine</Pill> : <Pill tone={anyBroken(all) ? "bad" : "warn"}>{`${n} to look at`}</Pill> : undefined
+        }
         meta={r.data ? `checked ${ago(r.data.checked)}` : undefined}
         actions={
           <IconButton label="Check again" disabledWhy={checking ? "Checking…" : undefined} onClick={() => void checkAgain()}>
@@ -72,11 +77,14 @@ export default function DoctorPage() {
       ) : (
         <>
           <Machine checks={r.data.machine ?? []} />
+          {broken.length > 0 && <Broken items={broken} act={act} />}
           {findings.length === 0 ? (
-            <Panel className="flex items-center gap-3 px-5 py-6 text-sm">
-              <Check aria-hidden="true" className="size-4 text-green-600 dark:text-green-400" />
-              No preview needs a look.
-            </Panel>
+            broken.length > 0 ? null : (
+              <Panel className="flex items-center gap-3 px-5 py-6 text-sm">
+                <Check aria-hidden="true" className="size-4 text-green-600 dark:text-green-400" />
+                No preview needs a look.
+              </Panel>
+            )
           ) : (
             <>
               <div role="radiogroup" aria-label="Group by" className="well -mb-3 flex self-start">
@@ -104,6 +112,44 @@ export default function DoctorPage() {
         </>
       )}
     </>
+  )
+}
+
+/** Previews that are broken with no finding of Doctor's: each with its
+ * reason, its logs and Restart (the Overview's button). */
+function Broken({ items, act }: { items: Problem[]; act: Act }) {
+  return (
+    <section aria-label="Broken" className="flex flex-col gap-3.5">
+      <div className="flex items-center gap-3 px-1">
+        <h2 className="m-0 flex items-center gap-2.5 text-[15px] font-medium">
+          <Pill tone="bad">Broken</Pill>A service crashed or is unhealthy
+        </h2>
+        <span className="text-[13px] text-muted-foreground">· {items.length}</span>
+      </div>
+      <Panel className="flex flex-col">
+        <div className="border-b border-border/70 px-5 py-3.5 text-sm">See its logs, fix the cause, and restart it</div>
+        <ul className="m-0 flex list-none flex-col p-0">
+          {items.map((p) => (
+            <li
+              key={p.key}
+              data-nav-row=""
+              className="flex min-h-14 flex-wrap items-center gap-x-4 gap-y-1 border-t border-border/50 px-5 py-2.5 first:border-t-0"
+            >
+              <span className="min-w-[180px] grow sm:grow-0">
+                <RowLink to={pagePath(p.name)}>{p.name}</RowLink>
+              </span>
+              <span className="order-last min-w-0 basis-full text-[13px] text-muted-foreground sm:order-none sm:flex-1 sm:basis-0 sm:truncate" title={p.what}>
+                {p.what}
+              </span>
+              <Link to={pagePath(p.name, "logs")} className="link text-[13px]">
+                Logs
+              </Link>
+              <RestartBroken id={p.name} act={act} />
+            </li>
+          ))}
+        </ul>
+      </Panel>
+    </section>
   )
 }
 
