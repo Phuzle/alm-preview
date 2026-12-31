@@ -31,6 +31,9 @@ interface Svc {
   // container and why.
   done?: boolean
   leftover?: string
+  // A manifest service that crashed: failed, with Start/Restart, not a
+  // leftover ("exited 1").
+  failed?: string
 }
 interface Pv {
   id: string
@@ -73,6 +76,8 @@ const previews: Pv[] = [
       { name: "web", state: "running", public: true },
       { name: "api", state: "running", health: "unhealthy" },
       { name: "db", state: "running", health: "healthy", internal: true },
+      // Crashed: failed, not a leftover (T-20 review).
+      { name: "worker", state: "exited", failed: "exited 1" },
     ],
   },
   {
@@ -574,6 +579,7 @@ function status(p: Pv) {
     link: p.state.startsWith("sleeping") ? "down" : "up",
     public: s.public,
     done: s.done,
+    failed: s.failed,
   })
   const own = p.services.filter((s) => !s.internal).map(svc)
   const fromShares = taken
@@ -1132,7 +1138,7 @@ async function handle(req: IncomingMessage, res: ServerResponse): Promise<boolea
       p.services = p.services.filter((s) => !left.some((l) => l.service === s.name && b.containers?.includes(l.container)))
       stale("previews", ["/api/previews", `/api/previews/${p.id}`, "/api/doctor"])
       const n = b.containers.length
-      const msg = `removed ${n === 1 ? "1 leftover container" : `${n} leftover containers`} of ${p.id}: ${b.containers.join(", ")} (volumes kept)`
+      const msg = `removed ${n === 1 ? "1 leftover container" : `${n} leftover containers`} of ${p.id}: ${b.containers.join(", ")} (named volumes kept)`
       return (json(res, 200, { message: msg, activity: startAct("leftovers-remove", p.id, "app", 1, () => ({ message: msg })).id }), true)
     }
     // One service at a time (T-19).
@@ -1368,7 +1374,7 @@ function doctorReport(fresh: boolean) {
       title: "Leftover containers",
       status: "warn",
       why: "Containers that failed, or that the latest up didn't start: nothing uses them. Removing one keeps its volumes; if its service is still in the compose files, the next up makes it again.",
-      fix: "Remove them (their volumes stay)",
+      fix: "Remove them: their logs go, named volumes stay",
       action: "leftovers",
       previews: leftovers,
     },

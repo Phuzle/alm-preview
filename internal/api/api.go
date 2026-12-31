@@ -132,7 +132,7 @@ func (s *Server) Handler() http.Handler {
 	m.HandleFunc("GET /api/previews/{project}/{slug}/logs/stream", s.authed(s.logStream))
 	m.HandleFunc("POST /api/previews/{project}/{slug}/{action}", s.authed(s.action))
 	m.HandleFunc("POST /api/previews/{project}/{slug}/services/{service}/{action}", s.authed(s.serviceAction))
-	m.HandleFunc("POST /api/previews/{project}/{slug}/leftovers", s.authed(s.removeLeftovers))
+	m.HandleFunc("POST /api/previews/{project}/{slug}/leftovers", s.authed(appOnly(s.removeLeftovers)))
 	m.HandleFunc("GET /api/data", s.authed(s.stores))
 	m.HandleFunc("DELETE /api/data/{id...}", s.authed(s.deleteData))
 	m.HandleFunc("GET /api/doctor", s.authed(s.doctor))

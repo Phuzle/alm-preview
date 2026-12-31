@@ -409,6 +409,10 @@ func ContainerDo(ctx context.Context, verb, name string) error {
 	return err
 }
 
+// ExitCode is the exit code in docker ps's status line, "Exited (1) 3
+// minutes ago", or -1.
+func ExitCode(status string) int { return exitCode(status) }
+
 // RemoveContainer removes one stopped container, never its volumes: no
 // -v and no -f, so Docker refuses a running one.
 func RemoveContainer(ctx context.Context, name string) error {
@@ -419,6 +423,7 @@ func RemoveContainer(ctx context.Context, name string) error {
 // Times is when a container was made, last started and last finished, and
 // its last exit code: what docker ps doesn't say.
 type Times struct {
+	ID       string // the container's full ID: a later container of the same name has another
 	Created  time.Time
 	Started  time.Time // zero: never started
 	Finished time.Time // zero: still running or never started
@@ -432,7 +437,7 @@ func Inspect(ctx context.Context, names []string) (map[string]Times, error) {
 	if len(names) == 0 {
 		return out, nil
 	}
-	args := append([]string{"inspect", "--format", `{{.Name}}	{{.Created}}	{{.State.StartedAt}}	{{.State.FinishedAt}}	{{.State.ExitCode}}`, "--"}, names...)
+	args := append([]string{"inspect", "--format", `{{.Name}}	{{.Created}}	{{.State.StartedAt}}	{{.State.FinishedAt}}	{{.State.ExitCode}}	{{.Id}}`, "--"}, names...)
 	s, err := run(ctx, args...)
 	if err != nil && strings.TrimSpace(s) == "" {
 		// docker inspect fails when any name is gone; ask one by one then.
@@ -472,7 +477,11 @@ func parseInspect(s string) map[string]Times {
 		if err != nil {
 			code = -1
 		}
-		out[strings.TrimPrefix(f[0], "/")] = Times{Created: at(f[1]), Started: at(f[2]), Finished: at(f[3]), Exit: code}
+		t := Times{Created: at(f[1]), Started: at(f[2]), Finished: at(f[3]), Exit: code}
+		if len(f) > 5 {
+			t.ID = strings.TrimSpace(f[5])
+		}
+		out[strings.TrimPrefix(f[0], "/")] = t
 	}
 	return out
 }

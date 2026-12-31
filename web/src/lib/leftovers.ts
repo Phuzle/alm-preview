@@ -15,7 +15,7 @@ export function leftoverText(id: string, items: LeftoverItem[]): { title: string
   const why = one ? whySentence(items[0].why) : ""
   return {
     title: one ? `Remove ${items[0].container}?` : `Remove ${items.length} leftover containers?`,
-    body: `${why}${one ? "This container" : "These containers"} of ${id} ${one ? "is" : "are"} removed with docker rm. Volumes and images stay. If ${one ? "its service is" : "their services are"} still in the compose files, the next up makes ${one ? "it" : "them"} again.`,
+    body: `${why}${one ? "This container" : "These containers"} of ${id} ${one ? "is" : "are"} removed with docker rm, and ${one ? "its" : "their"} logs go with ${one ? "it" : "them"}. Named volumes and images stay; anonymous volumes stay on disk but nothing uses them any more. If ${one ? "its service is" : "their services are"} still in the compose files, the next up makes ${one ? "it" : "them"} again.`,
     button: one ? "Remove container" : `Remove ${items.length} containers`,
   }
 }

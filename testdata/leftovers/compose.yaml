@@ -2,6 +2,11 @@ services:
   web:
     image: nginx:alpine
     ports: ["${WEB_PORT:-8080}:80"]
+  # A manifest service that crashes on start.
+  crash:
+    image: nginx:alpine
+    entrypoint: ["sh", "-c", "exit 1"]
+    restart: "no"
   # Like a database's setup job: runs to the end on every up.
   init-ok:
     image: nginx:alpine

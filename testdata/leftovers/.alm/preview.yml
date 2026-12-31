@@ -1,5 +1,6 @@
 # T-20's integration fixture: a web server, two one-shot jobs (one fails)
-# and a job in a profile that a later up leaves out.
+# and a job in a profile that a later up leaves out; crash is a manifest
+# service that exits 1: failed, not a leftover.
 name: leftovers
 
 start:
@@ -15,3 +16,5 @@ services:
     container_port: 80
     port_env: WEB_PORT
     public: true
+  crash:
+    container_port: 80
