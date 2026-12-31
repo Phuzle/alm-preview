@@ -1036,17 +1036,21 @@ async function handle(req: IncomingMessage, res: ServerResponse): Promise<boolea
     return (json(res, 200, { removed }), true)
   }
   if (path === "/api/routes" && method === "POST") {
-    const b = JSON.parse((await readBody(req)) || "{}") as { id: string; to: string; header: string; service?: string }
+    const b = JSON.parse((await readBody(req)) || "{}") as { id: string; to: string; header?: string; cookie?: string; path?: string; current?: boolean }
     const p = previews.find((x) => x.id === b.id)
     if (!p) return (json(res, 404, { error: `no preview ${b.id}` }), true)
-    const [name, value] = b.header.split(/:\s*/)
+    if (!b.to || !(b.header || b.cookie || b.path)) return (json(res, 400, { error: "id, to and a path, header or cookie are required" }), true)
+    const [to, toService] = b.to.split(".")
+    const match = (s: string | undefined, sep: RegExp) => (s ? (([name, value]) => ({ name, value }))(s.split(sep)) : undefined)
     const rule = {
       id: `r${routes.length + 1}`,
-      host: `${slug(p)}.${project(p)}.localhost`,
-      host_of: b.id,
-      header: { name, value },
-      target: b.to,
-      target_service: b.service ?? "web",
+      host: b.current ? `${project(p)}.localhost` : `${slug(p)}.${project(p)}.localhost`,
+      host_of: b.current ? "current" : b.id,
+      path: b.path,
+      header: match(b.header, /:\s*/),
+      cookie: match(b.cookie, /=/),
+      target: to,
+      target_service: toService ?? "web",
       added: new Date().toISOString(),
       project: project(p),
       live: true,

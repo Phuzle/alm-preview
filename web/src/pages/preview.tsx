@@ -74,6 +74,8 @@ const SHOW = 7
 function ServicesTab({ st, unknown }: { st: Status; unknown: boolean }) {
   const [all, setAll] = useState(false)
   const rows = [...(st.services ?? []), ...(st.network_only ?? [])]
+  // From only says something when some service comes from another preview.
+  const anyShared = Object.keys(st.shares ?? {}).length > 0
   const shown = all ? rows : rows.slice(0, SHOW)
   return (
     <div className="flex flex-col gap-3">
@@ -86,9 +88,9 @@ function ServicesTab({ st, unknown }: { st: Status; unknown: boolean }) {
       <DataTable label="Services">
         <thead>
           <tr>
-            <Th width="26%">Service</Th>
-            <Th width="20%">From</Th>
-            <Th width="34%">Address</Th>
+            <Th width={anyShared ? "26%" : "32%"}>Service</Th>
+            {anyShared && <Th width="20%">From</Th>}
+            <Th width={anyShared ? "34%" : "48%"}>Address</Th>
             <Th width="12%">Health</Th>
             <Th width="8%" align="right" />
           </tr>
@@ -109,13 +111,15 @@ function ServicesTab({ st, unknown }: { st: Status; unknown: boolean }) {
                     </span>
                   )}
                 </RowHead>
-                <Td>
-                  {from ? (
-                    <RefPill to={sharedServicePath(from, st.shares?.[s.name]?.provider_service || s.name)}>{from}</RefPill>
-                  ) : (
-                    <span className="text-muted-foreground">this preview</span>
-                  )}
-                </Td>
+                {anyShared && (
+                  <Td>
+                    {from ? (
+                      <RefPill to={sharedServicePath(from, st.shares?.[s.name]?.provider_service || s.name)}>{from}</RefPill>
+                    ) : (
+                      <span className="text-muted-foreground">this preview</span>
+                    )}
+                  </Td>
+                )}
                 <Td mono>
                   <Address url={s.url} network={s.network} block />
                 </Td>
@@ -128,7 +132,7 @@ function ServicesTab({ st, unknown }: { st: Status; unknown: boolean }) {
           })}
           {rows.length === 0 && (
             <tr>
-              <td colSpan={5} className="text-center text-muted-foreground">
+              <td colSpan={anyShared ? 5 : 4} className="text-center text-muted-foreground">
                 No services: it has no containers yet.
               </td>
             </tr>
@@ -242,7 +246,7 @@ function SettingsTab({ st, busy, onUse }: { st: Status; busy: boolean; onUse: ()
           facts={[
             { label: "Folder", value: tildify(st.dir), mono: true },
             { label: "Compose project", value: st.compose_project, mono: true },
-            { label: "Branch", value: st.branch || "none", mono: true },
+            { label: "Branch", value: st.branch || "not a git checkout", mono: !!st.branch },
             { label: "Route rules", value: (st.rules ?? []).length },
           ]}
         />
