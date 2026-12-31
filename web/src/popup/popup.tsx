@@ -8,7 +8,7 @@ import { applyTheme, type Theme } from "@/lib/theme-context"
 import { cn } from "@/lib/utils"
 import { API, currentTab, forget, openDashboard, send, store, stored, tabHeaders, version, type Stored } from "./ext"
 import { useLiveSnapshot, type Conn } from "./live"
-import { findHost, headerFor, others, previewPage, rowOf, type Backend, type TabHeader } from "./logic"
+import { cardPreview, findHost, headerFor, others, previewPage, rowOf, type Backend, type TabHeader } from "./logic"
 import { Logo } from "@/components/app/state"
 import { Pair } from "./pair"
 import { ShortList } from "./short-list"
@@ -105,9 +105,10 @@ export function Popup() {
   const snap = snapQ.data
   const info = findHost(snap, tab?.url)
   const active = info ? headers[info.host] : undefined
-  const answering = active?.target ?? info?.id
-  // The list leaves out the preview the card shows (names once).
-  const list = useMemo(() => others(snap, info?.project, answering), [snap, info?.project, answering])
+  // The list leaves out the preview the card shows (names once), which is
+  // the tab's own when a stale header points at a rule that's gone.
+  const card = cardPreview(snap, info, active)
+  const list = useMemo(() => others(snap, info?.project, card), [snap, info?.project, card])
   // The one count every page shows: objects that need you (problems.ts).
   const trouble = problems(snap, doctor.data)
   const wakeSeconds = (id: string) => {
@@ -180,7 +181,7 @@ export function Popup() {
       <Header
         conn={paired ? (down ? "down" : live) : "unpaired"}
         menu={paired ? () => setMenu((m) => !m) : undefined}
-        trouble={paired && snap ? trouble.length : 0}
+        trouble={paired && snap && doctor.data ? trouble.length : 0}
         broken={anyBroken(trouble)}
       />
       {menu && (
@@ -265,11 +266,7 @@ export function Popup() {
             />
           </div>
           <footer className="relative border-t border-border/70 p-3">
-            <button
-              type="button"
-              onClick={() => openDashboard(info ? previewPage(answering ?? info.id) : "/")}
-              className="btn btn-primary h-9 w-full justify-center"
-            >
+            <button type="button" onClick={() => openDashboard(card ? previewPage(card) : "/")} className="btn btn-primary h-9 w-full justify-center">
               Open dashboard
               <ExternalLink className="size-3.5" aria-hidden="true" />
             </button>

@@ -85,6 +85,13 @@ export function backendsFor(snap: Snapshot | undefined, info: HostInfo, active: 
   return [own, ...withRule, ...others]
 }
 
+/** The preview the "This tab" card shows: the picked backend, or the tab's
+ * own when its header matches no rule (a stale header). */
+export function cardPreview(snap: Snapshot | undefined, info: HostInfo | undefined, active: TabHeader | undefined): string | undefined {
+  if (!info) return undefined
+  return (backendsFor(snap, info, active).find((b) => b.on) ?? { id: info.id }).id
+}
+
 // For picking a backend, working ones come first.
 const pickOrder: Record<Kind, number> = { running: 0, starting: 1, asleep: 2, failing: 3, stopped: 4, down: 5, unknown: 6 }
 const kindOrder2 = (k: Kind) => pickOrder[k]

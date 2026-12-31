@@ -1,6 +1,7 @@
 import { describe, expect, test } from "bun:test"
 import type { HostInfo, Row, RuleRow, Snapshot } from "@/lib/api-types"
 import {
+  cardPreview,
   backendNote,
   backendsFor,
   control,
@@ -147,6 +148,14 @@ describe("shortList", () => {
 })
 
 describe("tabFix and others", () => {
+  test("cardPreview: the picked backend, or its own when the header is stale", () => {
+    const s = snap([row("shop/checkout", "running"), row("shop/main", "running")])
+    const info = findHost(s, "https://checkout.shop.localhost/")!
+    expect(cardPreview(s, info, undefined)).toBe("shop/checkout")
+    const stale = { host: info.host, name: "X-Preview", value: "gone", target: "shop/main", ruleId: 9 }
+    expect(cardPreview(s, info, stale)).toBe("shop/checkout")
+    expect(cardPreview(s, undefined, undefined)).toBeUndefined()
+  })
   test("the tab's one fix: Wake, Start, Restart, or none", () => {
     expect(tabFix("asleep")).toBe("wake")
     expect(tabFix("stopped")).toBe("start")

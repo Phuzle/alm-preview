@@ -1,12 +1,12 @@
 import { ChevronDown } from "lucide-react"
-import { useState } from "react"
+import { useRef, useState } from "react"
 import type { HostInfo, Snapshot } from "@/lib/api-types"
 import { StatePill } from "@/components/app/parts"
 import { StateDot } from "@/components/app/state"
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@/components/ui/dropdown-menu"
 import { classify } from "@/lib/states"
 import { cn } from "@/lib/utils"
-import { backendNote, backendsFor, control, headerRules, rowOf, slugOf, tabFix, type Backend, type TabHeader } from "./logic"
+import { backendNote, backendsFor, control, filterBackends, headerRules, rowOf, slugOf, tabFix, type Backend, type TabHeader } from "./logic"
 
 interface Props {
   snap: Snapshot
@@ -38,6 +38,11 @@ export function ThisTab({ snap, info, active, wakeSeconds, busy, working, onPick
   // A header this tab still sends whose rule is gone.
   const stale =
     active && !headerRules(snap, info.host).some((r) => r.header?.name.toLowerCase() === active.name.toLowerCase() && r.header.value === active.value)
+  // A filter at the top of the menu once it is long.
+  const [q, setQ] = useState("")
+  const filter = useRef<HTMLInputElement>(null)
+  const long = backends.length > 8
+  const listed = long ? filterBackends(backends, q) : backends
   const name = (b: Backend) => (b.own ? slugOf(b.id) : b.label)
 
   return (
@@ -111,7 +116,12 @@ export function ThisTab({ snap, info, active, wakeSeconds, busy, working, onPick
               ))}
             </div>
           ) : (
-            <DropdownMenu>
+            <DropdownMenu
+              onOpenChange={(open) => {
+                setQ("")
+                if (open && long) setTimeout(() => filter.current?.focus(), 0)
+              }}
+            >
               <DropdownMenuTrigger asChild>
                 <button type="button" aria-label="Backend for this tab" disabled={busy} className="btn h-9 w-full justify-start disabled:opacity-60">
                   <StateDot kind={on.look.kind} className="size-[7px]" />
@@ -125,7 +135,27 @@ export function ThisTab({ snap, info, active, wakeSeconds, busy, working, onPick
                 collisionPadding={8}
                 className="max-h-[var(--radix-dropdown-menu-content-available-height)] w-[var(--radix-dropdown-menu-trigger-width)] overflow-y-auto"
               >
-                {backends.map((b) => (
+                {long && (
+                  <div className="sticky top-0 z-10 bg-popover p-1 pb-1.5">
+                    <input
+                      ref={filter}
+                      aria-label="Find a backend"
+                      placeholder={`Find among ${backends.length}`}
+                      value={q}
+                      onChange={(e) => setQ(e.target.value)}
+                      // Typing is for the field, not the menu's type-to-jump; Down goes to the first match, Escape closes.
+                      onKeyDown={(e) => {
+                        if (e.key === "ArrowDown") {
+                          e.preventDefault()
+                          e.currentTarget.closest("[role=menu]")?.querySelector<HTMLElement>("[role=menuitem]")?.focus()
+                        } else if (e.key !== "Escape" && e.key !== "Tab") e.stopPropagation()
+                      }}
+                      className="h-8 w-full rounded-md border border-border bg-background px-2 text-xs text-foreground outline-none placeholder:text-muted-foreground focus-visible:ring-2 focus-visible:ring-ring/50"
+                    />
+                  </div>
+                )}
+                {listed.length === 0 && <div className="px-2 py-1.5 text-xs text-muted-foreground">No backend matches “{q}”.</div>}
+                {listed.map((b) => (
                   <DropdownMenuItem key={b.id} title={b.id} onSelect={() => !b.on && onPick(b)} onFocus={() => setHover(b)} onBlur={() => setHover(null)}>
                     <StateDot kind={b.look.kind} className="size-[7px]" />
                     <span className={cn("truncate", b.on && "font-medium")}>{b.own ? `${slugOf(b.id)} (its own)` : b.label}</span>
