@@ -56,6 +56,14 @@ func (f *fake) ServiceAction(ctx context.Context, id, service, action string) (s
 	return id + "'s " + service + " " + action + "ed", nil
 }
 
+func (f *fake) RemoveLeftovers(ctx context.Context, id string, containers []string) (string, error) {
+	f.log("leftovers " + id + " " + strings.Join(containers, ","))
+	if slices.Contains(containers, "pv-hello-a-web-1") {
+		return "", fmt.Errorf("%w: pv-hello-a-web-1 isn't a leftover container of hello/a (any more)", preview.ErrRefused)
+	}
+	return "removed 1 leftover container of hello/a: " + strings.Join(containers, ", ") + " (named volumes kept)", nil
+}
+
 func (f *fake) DeleteData(ctx context.Context, id string) (string, error) {
 	f.log("delete " + id)
 	if id != "volume:pv-old-thing_data" {
@@ -368,6 +376,40 @@ func TestServiceActions(t *testing.T) {
 	}
 	if st, _ := do(t, ts, req{method: "POST", path: "/api/previews/hello/a/services/db/stop", origin: ext}); st != 401 {
 		t.Fatalf("without a token: %d", st)
+	}
+}
+
+func TestRemoveLeftovers(t *testing.T) {
+	s, f, ts := setup(t)
+	tok := pair(t, s, ts)
+	ck := SessionCookie + "=" + signIn(t, s, ts)
+	app := map[string]string{"Cookie": ck, "Origin": AppOrigin, "Content-Type": "application/json"}
+	post := func(body string, h map[string]string) (int, map[string]any) {
+		resp, b := send(t, ts, hreq{method: "POST", path: "/api/previews/hello/a/leftovers", body: body, h: h})
+		var m map[string]any
+		_ = json.Unmarshal([]byte(b), &m)
+		return resp.StatusCode, m
+	}
+	// Web app only, like remove: the extension's token is refused.
+	if st, _ := post(`{"containers":["pv-hello-a-migrate-1"]}`, map[string]string{"Origin": ext, "Authorization": "Bearer " + tok}); st != 403 || len(f.calls) != 0 {
+		t.Fatalf("extension token: %d %v", st, f.calls)
+	}
+	st, m := post(`{"containers":["pv-hello-a-migrate-1"]}`, app)
+	if st != 200 || !strings.Contains(fmt.Sprint(m["message"]), "removed 1 leftover container") || !slices.Contains(f.calls, "leftovers hello/a pv-hello-a-migrate-1") {
+		t.Fatalf("remove: %d %v %v", st, m, f.calls)
+	}
+	act, _ := m["activity"].(string)
+	if a := waitAction(t, ts, ck, act); a.Kind != KindLeftovers || a.Target != "hello/a" {
+		t.Fatalf("activity: %+v", a)
+	}
+	if st, m := post(`{"containers":["pv-hello-a-web-1"]}`, app); st != 409 || !strings.Contains(fmt.Sprint(m["error"]), "isn't a leftover") {
+		t.Fatalf("not a leftover: %d %v", st, m)
+	}
+	if st, _ := post(`{}`, app); st != 400 {
+		t.Fatalf("no containers: %d", st)
+	}
+	if st, _ := post(`{"containers":["x"]}`, map[string]string{"Origin": AppOrigin, "Content-Type": "application/json"}); st != 401 && st != 403 {
+		t.Fatalf("without a session: %d", st)
 	}
 }
 

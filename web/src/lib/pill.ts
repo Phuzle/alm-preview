@@ -25,6 +25,7 @@ export function pillFor(state: string | undefined | null): Pill {
   if (s === "healthy" || s.includes(", healthy")) return pill("ok", "Healthy")
   if (s.startsWith("running")) return pill("ok", "Running")
   if (s.startsWith("sleeping")) return pill("idle", "Asleep")
+  if (s === "done") return pill("ok", "Done") // a one-shot job the latest up ran to the end
   if (s === "stopped" || s === "exited") return pill("idle", "Stopped")
   if (s.startsWith("down")) return pill("idle", "Down")
   if (s === "no containers") return pill("idle", "No containers")

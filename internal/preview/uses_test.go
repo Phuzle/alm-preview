@@ -91,7 +91,7 @@ func TestHookFailedNamesTheConsumerOnce(t *testing.T) {
 		runs = append(runs, state.HookRun{ID: "r" + s, Hook: "on_attach", For: "shop/checkout", Service: s, Exit: 22, Error: "401 Unauthorized", Started: at(i)})
 	}
 	st.Previews["sso/main"].HookRuns = runs
-	fs := buildFindings(st, nil, func(*state.Preview) string { return "" }, func(*state.Preview) (bool, bool) { return true, true })
+	fs := buildFindings(st, nil, func(*state.Preview) string { return "" }, func(*state.Preview) (bool, bool) { return true, true }, nil)
 	if len(fs) != 1 || len(fs[0].Previews) != 1 {
 		t.Fatalf("want one finding touching one preview: %+v", fs)
 	}
@@ -101,7 +101,7 @@ func TestHookFailedNamesTheConsumerOnce(t *testing.T) {
 
 	runs[1].Exit, runs[1].Error = -1, ""
 	st.Previews["sso/main"].HookRuns = runs
-	fs = buildFindings(st, nil, func(*state.Preview) string { return "" }, func(*state.Preview) (bool, bool) { return true, true })
+	fs = buildFindings(st, nil, func(*state.Preview) string { return "" }, func(*state.Preview) (bool, bool) { return true, true }, nil)
 	if got, want := fs[0].Previews[0].Detail, "on_attach on sso/main: exit 22 (401 Unauthorized) for clickhouse, mongo, postgres, search and vault; didn't finish for keycloak"; got != want {
 		t.Fatalf("mixed detail:\n got %q\nwant %q", got, want)
 	}

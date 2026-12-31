@@ -3,6 +3,7 @@ import { useState } from "react"
 import { toast } from "sonner"
 import { DataTable, RowHead, RowLink, Td, Th, Tr } from "@/components/app/data-table"
 import { DeleteData } from "@/components/app/delete-data"
+import { RemoveLeftovers } from "@/components/app/leftovers"
 import { CopyCommand, IconButton, PageHeader, Panel, Pill, Section } from "@/components/app/parts"
 import { Link } from "@/components/app/router"
 import { Skeleton } from "@/components/ui/skeleton"
@@ -161,6 +162,7 @@ function PreviewName({ t }: { t: Touch }) {
 function RowAction({ f, t, act }: { f: Finding; t: Touch; act: Act }) {
   if (f.cause === "orphan-data") return <DeleteOrphans t={t} />
   if (t.gone) return null
+  if (f.action === "leftovers") return <RemoveLeftovers id={t.id} items={t.leftovers ?? []} look="small" />
   if (f.action === "start")
     return (
       <button type="button" className="btn h-8 px-3 text-[13px]" disabled={act.busy !== ""} onClick={() => void act.run(t.id, "start", "Starting")}>

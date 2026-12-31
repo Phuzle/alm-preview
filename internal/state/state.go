@@ -70,6 +70,10 @@ type Preview struct {
 	// with no hook, or until it works).
 	Initialized time.Time `json:"initialized,omitzero"`
 	Woken       time.Time `json:"woken,omitzero"` // when it last woke
+	// UpAt is when its latest full up began (not `up --only`): a container
+	// that finished before it wasn't started by it, so it is left over.
+	// Zero for previews last brought up before it was recorded.
+	UpAt time.Time `json:"up_at,omitzero"`
 	// HookRuns are the last runs of its manifest's hooks, newest last, at
 	// most MaxHookRuns. on_attach and on_detach runs are the provider's.
 	HookRuns []HookRun `json:"hook_runs,omitempty"`

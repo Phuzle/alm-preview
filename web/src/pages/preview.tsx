@@ -3,6 +3,7 @@ import { useMemo, useState } from "react"
 import { toast } from "sonner"
 import { DataTable, RowHead, RowLink, Td, Th, Tr } from "@/components/app/data-table"
 import { Address, Facts, IconButton, PageHeader, Panel, RefPill, Section, StatePill, Tag, type Fact } from "@/components/app/parts"
+import { RemoveLeftovers } from "@/components/app/leftovers"
 import { ProjectAutosleep } from "@/components/app/project-autosleep"
 import { ServiceMenu } from "@/components/app/service-menu"
 import { Link } from "@/components/app/router"
@@ -21,6 +22,7 @@ import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip
 import { ApiError, apiSend, pagePath, previewPath } from "@/lib/api"
 import type { ServiceStatus, Snapshot, Status } from "@/lib/api-types"
 import { tildify } from "@/lib/group"
+import { isLeftover, leftoverLine } from "@/lib/leftovers"
 import { addressConfirm, confirmFor, staleWhose, providerOf, since, usersOf, usesOf, type Action } from "@/lib/preview-page"
 import { queryClient, useApi } from "@/lib/query"
 import type { PreviewTab } from "@/lib/routes"
@@ -66,6 +68,8 @@ function useAction(id: string) {
 
 /** A service's health or state as one word for its pill. */
 function healthOf(s: ServiceStatus): string {
+  if (s.done) return "done"
+  if (s.failed) return `failed (${s.failed})` // a manifest service that crashed (T-20)
   if (s.state === "running" && s.health && s.health !== "none") return s.health
   return s.state
 }
@@ -109,6 +113,11 @@ function ServicesTab({ st, unknown }: { st: Status; unknown: boolean }) {
                   {s.public && (
                     <span className="ml-2 align-middle">
                       <Tag>public</Tag>
+                    </span>
+                  )}
+                  {isLeftover(st.leftovers, s.container) && (
+                    <span className="ml-2 align-middle">
+                      <Tag>leftover</Tag>
                     </span>
                   )}
                 </RowHead>
@@ -282,7 +291,14 @@ export default function PreviewPage({ project, slug, tab }: { project: string; s
   const users = st ? usersOf(st) : []
   const uses = st ? usesOf(st) : []
   const logServices = useMemo(
-    () => [...(st?.services ?? []), ...(st?.network_only ?? [])].map((s) => ({ name: s.name, state: unknown ? "" : s.state, health: s.health })),
+    () =>
+      [...(st?.services ?? []), ...(st?.network_only ?? [])].map((s) => ({
+        name: s.name,
+        state: unknown ? "" : s.state,
+        health: s.health,
+        done: s.done,
+        failed: s.failed,
+      })),
     [st, unknown],
   )
   const verbs: Record<Action, string> = { restart: "Restarting", sleep: "Putting to sleep", stop: "Stopping" }
@@ -410,6 +426,14 @@ export default function PreviewPage({ project, slug, tab }: { project: string; s
       <div className="-mt-3 flex flex-col gap-3 px-1">
         <Facts facts={facts} />
         {st && look.detail && <p className="m-0 font-mono text-xs text-muted-foreground">Docker says: {look.detail}</p>}
+        {st && !unknown && (st.leftovers ?? []).length > 0 && (
+          <p className="m-0 flex flex-wrap items-baseline gap-x-2 text-xs text-amber-800 dark:text-amber-300">
+            <span className="min-w-0 truncate" title={leftoverLine(st.leftovers ?? [])}>
+              {leftoverLine(st.leftovers ?? [])}
+            </span>
+            <RemoveLeftovers id={id} items={st.leftovers ?? []} />
+          </p>
+        )}
         {status.isError && st && (
           <p role="alert" className="m-0 text-xs text-amber-700 dark:text-amber-300">
             States are not known right now: {status.error.message}

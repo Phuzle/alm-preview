@@ -7,6 +7,8 @@ export interface SvcInfo {
   name: string
   state?: string // undefined: a service only the log stream names
   health?: string
+  done?: boolean // a one-shot job the latest up ran to the end (T-20)
+  failed?: string // a manifest service that crashed: "exited 1" (T-20)
 }
 
 export interface SvcRow {
@@ -18,7 +20,9 @@ export interface SvcRow {
 }
 
 /** A service's health when it is running and has one, else its state. */
-export function svcWord(s: Pick<SvcInfo, "state" | "health">): string {
+export function svcWord(s: Pick<SvcInfo, "state" | "health" | "done" | "failed">): string {
+  if (s.done) return "done"
+  if (s.failed) return `failed (${s.failed})` // a manifest service that crashed (T-20)
   if (s.state === "running" && s.health && s.health !== "none") return s.health
   return s.state ?? ""
 }
@@ -30,7 +34,7 @@ export function serviceRows(services: SvcInfo[], errors: Record<string, number>,
   const rows = services.map((s): SvcRow => {
     const known = s.state !== undefined
     const word = svcWord(s)
-    const exited = !resting && (word.startsWith("exited") || word === "dead")
+    const exited = !resting && (word.startsWith("exited") || word.startsWith("failed") || word === "dead")
     const p = exited ? { tone: "bad" as const, word: "Exited" } : pillFor(word)
     return {
       name: s.name,

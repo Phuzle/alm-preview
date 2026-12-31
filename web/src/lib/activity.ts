@@ -22,6 +22,8 @@ const verbs: Record<string, [running: string, done: string, failed: string]> = {
   "service-remove": ["Removing", "Removed", "Couldn't remove"],
   // Its target is the volume (T-21).
   "data-delete": ["Deleting volume", "Deleted volume", "Couldn't delete volume"],
+  // Its target is the preview (T-20).
+  "leftovers-remove": ["Removing leftover containers of", "Removed leftover containers of", "Couldn't remove leftover containers of"],
 }
 
 /** What a service action acted on: "api", or "sessions-db's container". */
@@ -106,13 +108,14 @@ export function action(a: Pick<Activity, "kind" | "outcome" | "title">): string 
   // One service of the preview the Preview column shows: name the service.
   if (a.kind.startsWith("service-") && a.title) return `${v} ${serviceObject(a)}`
   // "Couldn't put to sleep shared service" reads fine; drop the noun the Preview column shows.
-  return v.replace(/ shared service$/, "").replace(/ to$/, "")
+  return v.replace(/ shared service$/, "").replace(/ (to|of)$/, "")
 }
 
 /** A kind as a filter choice: "Wake", "Shared service: restart". */
 export function kindLabel(kind: string): string {
   if (kind.startsWith("service-")) return `One service: ${kind.slice(8)}`
   if (kind === "data-delete") return "Delete data"
+  if (kind === "leftovers-remove") return "Remove leftovers"
   const shared = kind.startsWith("shared-") ? kind.slice(7) : kind === "shared" ? "change" : ""
   const word = shared || kind
   const label = word === "use" ? "Switch" : word.charAt(0).toUpperCase() + word.slice(1)

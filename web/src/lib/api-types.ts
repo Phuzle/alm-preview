@@ -111,6 +111,12 @@ export interface Item {
   bytes?: number
 }
 
+export interface Leftover {
+  container: string
+  service: string
+  why: string
+}
+
 export interface LogEvent {
   s?: string
   t?: string
@@ -240,6 +246,8 @@ export interface ServiceStatus {
   link: string
   public?: boolean
   network?: string
+  done?: boolean
+  failed?: string
 }
 
 export interface SessionInfo {
@@ -320,6 +328,7 @@ export interface Status {
   services: ServiceStatus[] | null
   other_containers?: string[]
   network_only?: ServiceStatus[]
+  leftovers?: Leftover[]
   hooks?: HookInfo[]
   hook_runs?: HookRun[]
   volumes?: string[]
@@ -360,5 +369,6 @@ export interface Touch {
   link?: string
   command?: string
   gone?: boolean
+  leftovers?: Leftover[]
 }
 

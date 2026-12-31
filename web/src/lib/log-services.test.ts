@@ -90,3 +90,19 @@ test("showServiceColumn only when more than one can show", () => {
   expect(showServiceColumn(["a"], 3)).toBe(false)
   expect(showServiceColumn([], 1)).toBe(false)
 })
+
+test("a finished one-shot job is Done, not trouble (T-20)", () => {
+  const rows = serviceRows(
+    [
+      { name: "api", state: "running" },
+      { name: "migrate", state: "exited", done: true },
+      { name: "worker", state: "exited" },
+    ],
+    {},
+  )
+  expect(rows.map((r) => [r.name, r.word, r.trouble])).toEqual([
+    ["worker", "Exited", true],
+    ["api", "Running", false],
+    ["migrate", "Done", false],
+  ])
+})
