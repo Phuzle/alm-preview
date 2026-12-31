@@ -39,6 +39,11 @@ export interface Attachment {
   hook_error?: string
 }
 
+export interface Autosleep {
+  default: string
+  projects: Record<string, string> | null
+}
+
 export interface Check {
   name: string
   status: string
@@ -335,6 +340,10 @@ export interface Status {
   error?: string
   current: boolean
   current_url?: string
+  project_host: string
+  project_holder?: string
+  project_stale?: string
+  use_why?: string
   services: ServiceStatus[] | null
   other_containers?: string[]
   network_only?: ServiceStatus[]
