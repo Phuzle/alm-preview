@@ -58,7 +58,7 @@ export function SharedButtons({ s, acts, only }: { s: SharedService; acts: Actio
         .map(({ action, disabled }) => (
           <IconButton
             key={action}
-            label={`${actionLabel[action]} ${s.service}`}
+            label={`${actionLabel[action]} ${action === "restart" ? s.service : s.provider}`}
             disabledWhy={disabled || undefined}
             onClick={() => acts.setAsk({ s, a: action })}
           >

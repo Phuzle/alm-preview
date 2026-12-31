@@ -293,8 +293,25 @@ func TestIntegrationRoute(t *testing.T) {
 		t.Fatalf("feat's links weren't taken into its group: %+v", g)
 	}
 
-	// use: the project's group, swapped in one apply each time.
+	// use: the project's group, swapped in one apply each time. Before it,
+	// status says nobody holds the project's address and Use can take it
+	// (T-25); after, it names the holder.
+	holder := func(id string) (host, by, why string) {
+		var s struct {
+			Host   string `json:"project_host"`
+			Holder string `json:"project_holder"`
+			Why    string `json:"use_why"`
+		}
+		json.Unmarshal([]byte(h.must(repo, "status", id, "--json")), &s)
+		return s.Host, s.Holder, s.Why
+	}
+	if host, by, why := holder(featID); host != project+".localhost" || by != "" || why != "" {
+		t.Fatalf("before use: host %q holder %q why %q", host, by, why)
+	}
 	h.must(repo, "use", mainID)
+	if _, by, why := holder(featID); by != mainID || why != "" {
+		t.Fatalf("after use: holder %q why %q", by, why)
+	}
 	eventually(t, "https://"+project+".localhost", "web of "+mainID)
 	cur := almGroup(t, almBin, "pv-"+project+"-current")
 	if len(cur) != 1 || !strings.Contains(cur[0].Target, "-main-web-1") {

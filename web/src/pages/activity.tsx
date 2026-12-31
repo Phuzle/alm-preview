@@ -162,7 +162,7 @@ export default function ActivityPage() {
 
   return (
     <div className="flex flex-col gap-7">
-      <PageHeader title="Activity" meta={ready ? `${total} kept while the service runs` : undefined} />
+      <PageHeader title="Activity" meta={ready ? (total ? `${total} since the service started` : "Nothing since the service started") : undefined} />
       <Filters entries={list.data?.entries ?? undefined} />
       {list.isPending ? (
         <Skeleton className="h-64 rounded-[14px]" />

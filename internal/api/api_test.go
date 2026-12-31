@@ -122,7 +122,7 @@ func (f *fake) Routes(ctx context.Context) ([]preview.RuleRow, error) {
 	return []preview.RuleRow{}, nil
 }
 func (f *fake) Route(ctx context.Context, o preview.RouteOptions) (*preview.RouteResult, error) {
-	f.log("route " + o.On + " " + o.Header + " " + o.To)
+	f.log("route " + o.On + " " + o.Path + o.Header + o.Cookie + " " + o.To)
 	return &preview.RouteResult{}, nil
 }
 func (f *fake) Unroute(ctx context.Context, rules []string) ([]state.Rule, error) {
@@ -347,6 +347,13 @@ func TestActions(t *testing.T) {
 	}
 	if f.calls[len(f.calls)-1] != "route hello/a X-Preview: b hello/b" {
 		t.Fatalf("calls %v", f.calls)
+	}
+	// A path or a cookie is a rule too (T-26).
+	if st, _ := do(t, ts, req{method: "POST", path: "/api/routes", origin: ext, token: tok, body: `{"id":"hello/a","to":"hello/b","path":"/api"}`}); st != 200 || !slices.Contains(f.calls, "route hello/a /api hello/b") {
+		t.Fatalf("path rule: %d %v", st, f.calls)
+	}
+	if st, _ := do(t, ts, req{method: "POST", path: "/api/routes", origin: ext, token: tok, body: `{"id":"hello/a","to":"hello/b","cookie":"p=b"}`}); st != 200 || !slices.Contains(f.calls, "route hello/a p=b hello/b") {
+		t.Fatalf("cookie rule: %d %v", st, f.calls)
 	}
 }
 
