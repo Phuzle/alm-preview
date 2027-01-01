@@ -1,0 +1,16 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="color-scheme" content="light dark" />
+    <title>alm-preview popup (mock)</title>
+  </head>
+  <!-- The extension's real popup on the dev server with MOCK=1, for looking
+       at it and screenshots: /mock/popup.html?url=https://checkout.shop.localhost/
+       chrome.* is a stand-in (mock/popup-shim.ts). -->
+  <body class="popup">
+    <div id="root"></div>
+    <script type="module" src="/mock/popup-shim.ts"></script>
+    <script type="module" src="/src/popup/main.tsx"></script>
+  </body>
+</html>
