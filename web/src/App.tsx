@@ -21,6 +21,7 @@ const ActivityPage = lazy(() => import("@/pages/activity"))
 const DataPage = lazy(() => import("@/pages/data"))
 const StorePage = lazy(() => import("@/pages/store"))
 const DoctorPage = lazy(() => import("@/pages/doctor"))
+const OverviewPage = lazy(() => import("@/pages/overview"))
 const SettingsPage = lazy(() => import("@/pages/settings"))
 // The shared parts with sample data, for whoever builds a page (dev only).
 const PartsPage = import.meta.env.DEV ? lazy(() => import("@/pages/parts")) : null
@@ -28,6 +29,7 @@ const NotFoundPage = lazy(() => import("@/pages/placeholders").then((m) => ({ de
 
 const titles: Record<string, string> = {
   previews: "Previews",
+  overview: "Overview",
   shared: "Shared",
   routing: "Routing",
   data: "Data",
@@ -63,6 +65,8 @@ function Page() {
       return <PreviewPage project={route.project} slug={route.slug} tab={route.tab} />
     case "remove":
       return <RemovePage project={route.project} slug={route.slug} />
+    case "overview":
+      return <OverviewPage />
     case "shared":
       return <SharedPage />
     case "sharedService":

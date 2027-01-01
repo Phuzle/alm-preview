@@ -13,12 +13,15 @@ export function RerunHook({
   what,
   look = "small",
   disabledWhy,
+  text = "Run again",
 }: {
   owner: string
   runs: string[]
   what: string
   look?: "icon" | "small"
   disabledWhy?: string
+  /** The small button's words. */
+  text?: string
 }) {
   const [busy, setBusy] = useState<string | null>(null)
   const why = disabledWhy || (runs.length === 0 ? "No failed run of it is kept" : undefined)
@@ -46,7 +49,7 @@ export function RerunHook({
       onClick={() => void go()}
     >
       {busy ? <LoaderCircle aria-hidden="true" className="size-3.5 animate-spin" /> : <RotateCw aria-hidden="true" className="size-3.5" />}
-      {busy ? "Running…" : "Run again"}
+      {busy ? "Running…" : text}
     </button>
   )
 }

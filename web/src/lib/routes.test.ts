@@ -12,6 +12,7 @@ test("routes", () => {
   expect(match("/p/shop/checkout/remove")).toEqual({ page: "remove", project: "shop", slug: "checkout" })
   expect(match("/settings")).toEqual({ page: "settings" })
   expect(match("/shared")).toEqual({ page: "shared" })
+  expect(match("/overview")).toEqual({ page: "overview" })
   expect(match("/shared/sso/main/keycloak")).toEqual({ page: "sharedService", provider: "sso/main", service: "keycloak" })
   expect(match("/shared/sso/main").page).toBe("notfound")
   expect(match("/routing")).toEqual({ page: "routing" })
